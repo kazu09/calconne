@@ -1,0 +1,24 @@
+{
+  "private": true,
+  "scripts": {
+    "setup": "npm ci --include=dev && npm --prefix server ci --include=dev && npm --prefix client ci --include=dev",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "start": "node scripts/start.mjs",
+    "dev": "node scripts/dev.mjs",
+    "admin": "npm --prefix server run admin",
+    "db:reset": "npm --prefix server run db:reset",
+    "test": "npm --prefix server test",
+    "type-check": "npm --prefix server run type-check && npm --prefix client run type-check",
+    "lint": "eslint scripts client/src server/src server/test shared",
+    "format": "prettier --write scripts client/src server/src server/test shared",
+    "check": "npm run lint && npm --prefix client run build && npm test"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "prettier": "^3.10.3",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.76.0",
+    "vue-eslint-parser": "^10.5.1"
+  }
+}

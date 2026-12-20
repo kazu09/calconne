@@ -1,0 +1,11 @@
+{
+  "port": 3000,
+  "clientOrigin": "http://localhost:5173",
+  "registrationMode": "closed",
+  "imageRetentionDays": 3,
+  "reactions": ["👍", "❤️", "😂", "🎉", "😮", "🙏", "🤔"],
+  "initialAdmin": {
+    "loginId": "admin",
+    "displayName": "管理者"
+  }
+}

@@ -1,0 +1,18 @@
+services:
+  chat:
+    build: .
+    ports:
+      - "127.0.0.1:${CHAT_PORT:-3000}:3000"
+    environment:
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:3000}
+      UPLOAD_QUOTA_BYTES: ${UPLOAD_QUOTA_BYTES:-1073741824}
+    volumes:
+      - chat-data:/var/lib/calconne
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+volumes:
+  chat-data:

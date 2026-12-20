@@ -1,23 +1,39 @@
 {
   "name": "calconne-server",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "0.1.0-beta.1",
+  "description": "CalConne realtime chat server",
+  "main": "dist/server/src/index.js",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "start": "node server.js",
-    "dev": "nodemon",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "admin": "node --import tsx src/scripts/setAdmin.ts",
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/server/src/index.js",
+    "type-check": "tsc --noEmit",
+    "db:reset": "node --import tsx src/scripts/resetDatabase.ts",
+    "admin:set": "node --import tsx src/scripts/setAdmin.ts",
+    "test": "tsx --test test/*.test.ts",
+    "pretest": "npm run build"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.18.2",
-    "morgan": "^1.10.0",
-    "socket.io": "^4.7.2"
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "nodemon": "^3.0.1"
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "@types/qrcode": "^1.5.6",
+    "socket.io-client": "^4.8.4",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
   }
 }

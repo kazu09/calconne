@@ -129,5 +129,25 @@ dist
 .yarn/install-state.gz
 .pnp.*
 
-# package-lock
-package-lock.json
+server/config.local.json
+initial-admin.txt
+*.backup
+backups/
+*.db-*
+
+# SQLite local database
+server/data/
+server/uploads/
+*.db
+*.db-shm
+*.db-wal
+
+# OS / Editor files
+.DS_Store
+.idea
+.vscode
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
