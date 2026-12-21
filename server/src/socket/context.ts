@@ -202,14 +202,6 @@ export class SocketContext {
       socket.leave(previousRoomId);
       const prevRoom = this.db.rooms.getRoomById(previousRoomId);
       if (prevRoom?.type === 'group' && prevRoom.mode === 'standard') {
-        const leaveMsg = this.db.messages.appendMessage({
-          roomId: previousRoomId,
-          type: 'system',
-          text: `${entry.user.displayName} さんが退出しました`,
-          senderId: 'system',
-          senderName: 'system',
-        });
-        this.io.to(previousRoomId).emit('message:new', leaveMsg);
         this.emitRoomsUpdatedForRoom(previousRoomId);
       }
       if (prevRoom?.mode === 'standard')
@@ -223,14 +215,6 @@ export class SocketContext {
 
     const targetRoom = this.db.rooms.getRoomById(targetRoomId);
     if (targetRoom?.type === 'group' && targetRoom.mode === 'standard') {
-      const joinMsg = this.db.messages.appendMessage({
-        roomId: targetRoomId,
-        type: 'system',
-        text: `${entry.user.displayName} さんが参加しました`,
-        senderId: 'system',
-        senderName: 'system',
-      });
-      socket.to(targetRoomId).emit('message:new', joinMsg);
       this.emitRoomsUpdatedForRoom(targetRoomId);
     } else if (targetRoom?.type === 'dm') {
       this.emitDmsUpdatedForUser(entry.user.id);

@@ -178,3 +178,12 @@ export function cleanupOrphanUploadFiles(
 
   return removedCount;
 }
+
+// 元画像の参照先や削除期限を共有しない。通常の保存処理で容量制限も適用する。
+export function duplicateUploadedImage(url: string, userId: string) {
+  const source = isValidLocalUploadUrl(url) && getUploadedImageFile(path.basename(url));
+  if (!source) return { ok: false, error: '元画像が見つかりません。' } as const;
+  const copy = saveUploadedImage(fs.readFileSync(source.fullPath), userId);
+  if (copy.ok) finishUpload(copy.imageUrl);
+  return copy;
+}

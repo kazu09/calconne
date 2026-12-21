@@ -1,5 +1,5 @@
 <template>
-  <div ref="listRef" class="chat-list p-4">
+  <HistoryView :history="history" :count="messages.length">
     <div v-if="messages.length === 0" class="empty-state">
       <div class="empty-card">
         <p class="empty-title">まだメッセージがありません</p>
@@ -8,7 +8,7 @@
     </div>
 
     <template v-for="msg in messages" :key="msg.id">
-      <div v-if="msg.type === 'system'" class="system-row mb-3">
+      <div v-if="msg.type === 'system'" :data-history-id="msg.id" class="system-row mb-3">
         <span class="system-pill">
           {{ msg.text }}
           <span class="system-time">{{ msg.time }}</span>
@@ -17,12 +17,9 @@
 
       <div
         v-else
-        :id="`msg-${msg.id}`"
+        :data-history-id="msg.id"
         class="d-flex flex-column mb-3 message-wrapper"
-        :class="[
-          isSelf(msg) ? 'align-items-end' : 'align-items-start',
-          { 'message-highlighted': highlightedMessageId === msg.id },
-        ]"
+        :class="[isSelf(msg) ? 'align-items-end' : 'align-items-start']"
       >
         <div
           class="d-flex align-items-end message-row"
@@ -72,9 +69,10 @@
                 class="message-body px-3 py-2"
                 :class="{
                   'message-body-self': isSelf(msg),
-                  'message-mentions-me': !isSelf(msg) && mentionsCurrentUser(msg),
+                  'message-mentions-me': !msg.forwarded && !isSelf(msg) && mentionsCurrentUser(msg),
                 }"
               >
+                <ForwardLabel v-if="msg.forwarded" :id="msg.id" :sharing="sharing" />
                 <div v-if="msg.imageUrl" class="message-image-wrap">
                   <ChatImage
                     :image-url="msg.imageUrl"
@@ -151,6 +149,14 @@
                   {{ msg.pinnedAt ? 'ピン解除' : 'ピン留め' }}
                 </button>
 
+                <button
+                  type="button"
+                  class="msg-action-btn"
+                  v-if="msg.senderId !== 'anonymous' && (sharing.canCopyLink || !msg.poll)"
+                  @click="sharing.select(msg)"
+                >
+                  共有
+                </button>
                 <ReportButton
                   v-if="msg.senderId === 'anonymous'"
                   :message-id="msg.id"
@@ -243,14 +249,18 @@
       </button>
       <img :src="lightboxUrl" alt="拡大画像" class="lightbox-image" />
     </div>
-  </div>
+  </HistoryView>
 </template>
 
 <script setup lang="ts">
+import type { Sharing } from '@/composables/useMessageSharing';
+import ForwardLabel from './ForwardLabel.vue';
+import HistoryView from './HistoryView.vue';
+import type { Timeline } from '@/composables/useHistory';
 import PollDisplay from './PollDisplay.vue';
 import type { PollState, ActionResult } from '@/types/chat';
 import ReportButton from './ReportButton.vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { ChatMessage, MentionGroup, RoomParticipantProfile } from '@/types/chat';
 import { getAvatarStyle } from '@/utils/avatarColors';
 import { hasSelfMentionInNodes, parseRichText, type RichNode } from '@/utils/richText';
@@ -270,7 +280,8 @@ const props = withDefaults(
     participants?: RoomParticipantProfile[];
     mentionGroups?: MentionGroup[];
     isDm?: boolean;
-    highlightedMessageId?: string | null;
+    history: Timeline;
+    sharing: Sharing;
     allowedReactions?: string[];
     authToken?: string | null;
     onEditMessage: (payload: {
@@ -285,7 +296,7 @@ const props = withDefaults(
     participants: () => [],
     mentionGroups: () => [],
     isDm: false,
-    highlightedMessageId: null,
+
     allowedReactions: () => [],
     authToken: null,
   }
@@ -297,7 +308,6 @@ const emit = defineEmits<{
   'toggle-pin': [payload: { messageId: string; pinned: boolean }];
 }>();
 
-const listRef = ref<HTMLDivElement | null>(null);
 const openPickerMessageId = ref<string | null>(null);
 const confirmDeleteMessageId = ref<string | null>(null);
 const lightboxUrl = ref<string | null>(null);
@@ -446,38 +456,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', handleDocumentPointerDown);
   document.removeEventListener('keydown', handleDocumentKeyDown);
 });
-
-watch(
-  () => [props.messages.length, props.messages[props.messages.length - 1]?.id],
-  async () => {
-    await nextTick();
-    if (listRef.value) {
-      listRef.value.scrollTop = listRef.value.scrollHeight;
-    }
-  }
-);
-
-watch(
-  () => props.highlightedMessageId,
-  async (messageId) => {
-    if (!messageId) {
-      return;
-    }
-    await nextTick();
-    const target = listRef.value?.querySelector(`#msg-${CSS.escape(messageId)}`);
-    if (target instanceof HTMLElement) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }
-);
 </script>
-
 <style scoped>
-.chat-list {
-  min-height: 0;
-  overflow-y: auto;
-}
-
 .empty-state {
   display: flex;
   align-items: center;
@@ -531,11 +511,6 @@ watch(
 .message-wrapper {
   border-radius: 14px;
   transition: background-color 0.35s ease;
-}
-
-.message-highlighted {
-  background-color: rgba(255, 200, 61, 0.25);
-  padding: 0.35rem;
 }
 
 .message-row {

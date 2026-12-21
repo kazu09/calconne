@@ -104,7 +104,27 @@ export interface MessageReaction {
   userIds: string[];
 }
 
+export const HISTORY_PAGE_SIZE = 50;
+export interface HistoryRequest {
+  roomId: string;
+  parentMessageId?: string;
+  before?: Pick<ChatMessage, 'createdAt' | 'id'>;
+  after?: Pick<ChatMessage, 'createdAt' | 'id'>;
+  around?: string;
+}
+export interface HistoryPage {
+  messages: ChatMessage[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+  // 返信へのジャンプ時は、先にルームの親投稿を読み込む。
+  threadId?: string;
+}
+export interface MessageSource {
+  roomId: string;
+  messageId: string;
+}
 export interface ChatMessage {
+  forwarded?: boolean;
   poll?: PollCard;
   id: string;
   roomId: string;
@@ -453,6 +473,18 @@ export interface ClientToServerEvents {
   'poll:close': (
     payload: { roomId: string; messageId: string },
     callback: (res: ActionResult) => void
+  ) => void;
+  'message:history': (
+    payload: HistoryRequest,
+    callback: (res: ActionResult & { page?: HistoryPage }) => void
+  ) => void;
+  'message:forward': (
+    payload: { messageId: string; destinationId: string; save: boolean },
+    callback: (res: ActionResult) => void
+  ) => void;
+  'message:sources': (
+    payload: { roomId: string; messageIds: string[] },
+    callback: (res: ActionResult & { sources?: Record<string, MessageSource> }) => void
   ) => void;
   'message:report': (
     payload: { messageId: string; reason: string },

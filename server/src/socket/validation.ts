@@ -15,7 +15,17 @@ const room = { roomId },
 const memberIds = z.array(id).max(500);
 const text = z.string().max(2000);
 const reason = z.string().trim().min(1).max(500);
+const cursor = z.strictObject({ id, createdAt: z.string().min(1).max(64) });
 const fields = {
+  'message:history': {
+    roomId,
+    parentMessageId: id.optional(),
+    before: cursor.optional(),
+    after: cursor.optional(),
+    around: id.optional(),
+  },
+  'message:forward': { messageId, destinationId: roomId, save: flag },
+  'message:sources': { roomId, messageIds: z.array(id).min(1).max(100) },
   'poll:create': {
     roomId,
     question: z.string().trim().min(1).max(200),
@@ -105,7 +115,8 @@ export function onEvent<K extends keyof ClientToServerEvents>(
       const key = socket.data.user.id;
       if (
         !events.consume(key) ||
-        (['message:send', 'poll:create', 'poll:close'].includes(event) && !sends.consume(key))
+        (['message:send', 'message:forward', 'poll:create', 'poll:close'].includes(event) &&
+          !sends.consume(key))
       )
         return reject('操作が集中しています。少し待ってください。');
       if (args.length !== (schema ? 1 : 0)) return reject('引数が不正です。');

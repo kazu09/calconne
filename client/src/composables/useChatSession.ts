@@ -1,3 +1,6 @@
+import { useMessageSharing } from './useMessageSharing';
+import { useHistory } from './useHistory';
+import type { HistoryRequest } from '@/types/chat';
 import { requiresAdminTotp } from '@/types/chat';
 import { useFriendActions } from './useFriendActions';
 import { useAdminActions } from './useAdminActions';
@@ -119,14 +122,38 @@ export function useChatSession() {
   const members = ref<RoomMember[]>([]);
   const roomParticipants = ref<RoomParticipantProfile[]>([]);
   const roomMentionGroups = ref<MentionGroup[]>([]);
-  const highlightedMessageId = ref<string | null>(null);
+
   const sidebarError = ref('');
   const sidebarSuccess = ref('');
   const noticeMessage = ref('');
 
   let socket: Socket<ServerToClientEvents, ClientToServerEvents> | null = null;
-  let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  async function fetchHistory(payload: HistoryRequest) {
+    if (!socket?.connected) throw Error('再接続後にお試しください。');
+    const result = await socket.timeout(8000).emitWithAck('message:history', payload);
+    if (!result.ok || !result.page) throw Error(result.error ?? '履歴を取得できません。');
+    return result.page;
+  }
+  const roomHistory = useHistory(messages, () => ({ roomId: currentRoomId.value }), fetchHistory);
+  const threadHistory = useHistory(
+    threadReplies,
+    () => ({
+      roomId: currentRoomId.value,
+      parentMessageId: activeThreadParentId.value ?? undefined,
+    }),
+    fetchHistory
+  );
 
+  const sharing = useMessageSharing(
+    () => socket,
+    currentRoomId,
+    rooms,
+    dms,
+    messages,
+    threadReplies,
+    handleSelectRoom,
+    noticeMessage
+  );
   const unreadActivityCount = computed(() => activities.value.filter((a) => !a.isRead).length);
 
   const visibleBannerAnnouncements = computed(() =>
@@ -188,7 +215,7 @@ export function useChatSession() {
   function closeThread(): void {
     activeThreadParentId.value = null;
     activeThreadParent.value = null;
-    threadReplies.value = [];
+    threadHistory.reset();
     threadLoading.value = false;
   }
 
@@ -295,13 +322,13 @@ export function useChatSession() {
     announcements.value = [];
     dismissedAnnouncementIds.value = [];
     pollState.value = { roomId: '', created: [], answered: [] };
-    messages.value = [];
+    roomHistory.reset();
     pinnedMessages.value = [];
     clearRoomTransientState();
     members.value = [];
     roomParticipants.value = [];
     roomMentionGroups.value = [];
-    highlightedMessageId.value = null;
+
     noticeMessage.value = '';
     sidebarError.value = '';
     sidebarSuccess.value = '';
@@ -388,12 +415,13 @@ export function useChatSession() {
         activities.value = res.activities ?? [];
         announcements.value = res.announcements ?? [];
         allowedReactions.value = res.allowedReactions ?? [];
-        messages.value = res.messages ?? [];
+        roomHistory.reset(res.messages);
         pinnedMessages.value = res.pinnedMessages ?? [];
         clearRoomTransientState();
         members.value = res.members ?? [];
         roomParticipants.value = res.participants ?? [];
         roomMentionGroups.value = res.mentionGroups ?? [];
+        sharing.followLink();
       });
     });
 
@@ -487,10 +515,10 @@ export function useChatSession() {
       }
       if (message.parentMessageId) {
         if (activeThreadParentId.value === message.parentMessageId) {
-          threadReplies.value.push(message);
+          threadHistory.receive(message);
         }
       } else {
-        messages.value.push(message);
+        roomHistory.receive(message);
       }
 
       if (
@@ -622,7 +650,7 @@ export function useChatSession() {
     socket.on('room:deleted', (payload) => {
       if (currentRoomId.value === payload.deletedRoomId) {
         currentRoomId.value = null;
-        messages.value = [];
+        roomHistory.reset();
         pinnedMessages.value = [];
         clearRoomTransientState();
         members.value = [];
@@ -706,13 +734,13 @@ export function useChatSession() {
       if (res.roomId) {
         currentRoomId.value = res.roomId;
       }
-      messages.value = res.messages ?? [];
+      roomHistory.reset(res.messages);
       pinnedMessages.value = res.pinnedMessages ?? [];
       clearRoomTransientState();
       members.value = res.members ?? [];
       roomParticipants.value = res.participants ?? [];
       roomMentionGroups.value = res.mentionGroups ?? [];
-      highlightedMessageId.value = null;
+
       noticeMessage.value = '';
       if (jumpMessageId) {
         handleJumpToMessage(jumpMessageId);
@@ -767,7 +795,7 @@ export function useChatSession() {
         return;
       }
       currentRoomId.value = null;
-      messages.value = [];
+      roomHistory.reset();
       pinnedMessages.value = [];
       clearRoomTransientState();
       members.value = [];
@@ -788,13 +816,13 @@ export function useChatSession() {
         return;
       }
       currentRoomId.value = res.roomId;
-      messages.value = res.messages ?? [];
+      roomHistory.reset(res.messages);
       pinnedMessages.value = res.pinnedMessages ?? [];
       clearRoomTransientState();
       members.value = res.members ?? [];
       roomParticipants.value = res.participants ?? [];
       roomMentionGroups.value = res.mentionGroups ?? [];
-      highlightedMessageId.value = null;
+
       noticeMessage.value = '';
     });
   }
@@ -931,32 +959,10 @@ export function useChatSession() {
     });
   }
 
-  function handleJumpToMessage(messageId: string, item?: ChatMessage): void {
-    // 最新200件にない集計も、検索から回答・締切・結果の閲覧ができるようにする。
-    if (
-      item?.poll &&
-      item.roomId === currentRoomId.value &&
-      !messages.value.some((m) => m.id === messageId)
-    ) {
-      messages.value = [item, ...messages.value].sort((a, b) =>
-        a.createdAt.localeCompare(b.createdAt)
-      );
-    }
-    if (!messages.value.some((m) => m.id === messageId)) {
-      noticeMessage.value =
-        'このメッセージは最新200件より前の履歴にあるため、検索結果から内容をご確認ください。';
-      return;
-    }
-    highlightedMessageId.value = null;
-    if (highlightTimer) {
-      clearTimeout(highlightTimer);
-    }
-    requestAnimationFrame(() => {
-      highlightedMessageId.value = messageId;
-      highlightTimer = setTimeout(() => {
-        highlightedMessageId.value = null;
-      }, 2400);
-    });
+  async function handleJumpToMessage(messageId: string) {
+    closeThread();
+    const page = await roomHistory.load('around', messageId);
+    if (page?.threadId) handleOpenThread(page.threadId, messageId);
   }
 
   function handleSaveProfile(payload: {
@@ -1006,15 +1012,16 @@ export function useChatSession() {
     });
   }
 
-  function handleOpenThread(parentMessageId: string): void {
+  function handleOpenThread(parentMessageId: string, replyId?: string): void {
     if (!socket) {
       return;
     }
     activeThreadParentId.value = parentMessageId;
     activeThreadParent.value = messages.value.find((m) => m.id === parentMessageId) ?? null;
-    threadReplies.value = [];
+    threadHistory.reset();
     threadLoading.value = true;
     socket.emit('thread:load', { parentMessageId }, (res) => {
+      if (activeThreadParentId.value !== parentMessageId) return;
       threadLoading.value = false;
       if (!res.ok) {
         noticeMessage.value = res.error ?? 'スレッドの読み込みに失敗しました。';
@@ -1024,7 +1031,8 @@ export function useChatSession() {
       if (res.parentMessage) {
         activeThreadParent.value = res.parentMessage;
       }
-      threadReplies.value = res.replies ?? [];
+      threadHistory.reset(res.replies);
+      if (replyId) void threadHistory.load('around', replyId);
     });
   }
 
@@ -1120,6 +1128,7 @@ export function useChatSession() {
   }
 
   onMounted(async () => {
+    window.addEventListener('hashchange', sharing.followLink);
     const token = getSavedToken();
     if (token) {
       try {
@@ -1139,6 +1148,7 @@ export function useChatSession() {
   });
 
   onBeforeUnmount(() => {
+    window.removeEventListener('hashchange', sharing.followLink);
     disconnectSocket();
   });
 
@@ -1174,7 +1184,9 @@ export function useChatSession() {
     members,
     roomParticipants,
     roomMentionGroups,
-    highlightedMessageId,
+    sharing,
+    roomHistory,
+    threadHistory,
     sidebarError,
     sidebarSuccess,
     noticeMessage,

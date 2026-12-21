@@ -1,4 +1,5 @@
 import { requiresAdminTotp } from '../../../shared/types';
+import { registerHistoryHandlers } from './registerHistoryHandlers';
 import { registerPollHandlers } from './registerPollHandlers';
 import { sessionToken } from '../services/session';
 import { digestToken } from '../lib/auth';
@@ -98,6 +99,7 @@ export function attachSocketServer(ctx: SocketContext): void {
     registerFriendHandlers(socket, ctx);
     registerRoomHandlers(socket, ctx);
     registerMessageHandlers(socket, ctx);
+    registerHistoryHandlers(socket, ctx);
     registerPollHandlers(socket, ctx);
     registerAdminHandlers(socket, ctx);
 
@@ -108,14 +110,6 @@ export function attachSocketServer(ctx: SocketContext): void {
           typing.clearRoomForUser(removed.roomId, removed.user.id);
           const room = db.rooms.getRoomById(removed.roomId);
           if (room?.type === 'group' && room.mode === 'standard') {
-            const leaveMsg = db.messages.appendMessage({
-              roomId: removed.roomId,
-              type: 'system',
-              text: `${removed.user.displayName} さんが退出しました`,
-              senderId: 'system',
-              senderName: 'system',
-            });
-            io.to(removed.roomId).emit('message:new', leaveMsg);
             ctx.emitRoomsUpdatedForRoom(removed.roomId);
           }
           if (room?.mode === 'standard')

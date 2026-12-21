@@ -1,16 +1,14 @@
-import {
-  MAX_ROOM_MESSAGES_FETCH,
-  MessageRow,
-  ReactionRow,
-  normalizeAvatarColor,
-  formatTimeFromIso,
-} from './models';
+import { MessageRow, ReactionRow, normalizeAvatarColor, formatTimeFromIso } from './models';
 
 import { randomUUID } from 'node:crypto';
 
 import { DatabaseSync } from 'node:sqlite';
 
 import {
+  HISTORY_PAGE_SIZE,
+  type HistoryRequest,
+  type HistoryPage,
+  type MessageSource,
   type AvatarColor,
   type ChatMessage,
   type MessageReaction,
@@ -60,6 +58,13 @@ export class MessagesRepository {
     const placeholders = ids.map(() => '?').join(', ');
 
     const cards = this.polls.cards(ids);
+    // 参照先は一斉配信に含めず、閲覧者ごとに別途照合する。
+    const forwarded = new Set(
+      this.db
+        .prepare(`SELECT message_id FROM message_forwards WHERE message_id IN (${placeholders})`)
+        .all(...ids)
+        .map((row) => row.message_id)
+    );
     const reactionsByMsg = new Map<string, ReactionRow[]>();
     const reactionRows = this.db
       .prepare(
@@ -106,6 +111,7 @@ export class MessagesRepository {
       return {
         id: row.id,
         poll: cards.get(row.id),
+        forwarded: forwarded.has(row.id) || undefined,
         roomId: row.room_id,
         type: row.type,
         text: row.text,
@@ -286,36 +292,10 @@ export class MessagesRepository {
       return { ok: false, error: 'このスレッドを閲覧する権限がありません。' };
     }
 
-    const rows = this.db
-      .prepare(
-        `SELECT
-           m.id,
-           m.room_id,
-           m.type,
-           m.text,
-           m.image_url,
-           m.image_expired,
-           m.edited_at,
-           m.parent_message_id,
-           m.pinned_at,
-           pb.display_name AS pinned_by_name,
-           m.sender_id,
-           COALESCE(u.display_name, m.sender_name) AS sender_name,
-           COALESCE(u.avatar_color, 'amber') AS sender_avatar_color,
-           m.created_at
-         FROM messages m
-         LEFT JOIN users u ON u.id = m.sender_id
-         LEFT JOIN users pb ON pb.id = m.pinned_by
-         WHERE m.parent_message_id = ?
-         ORDER BY m.created_at ASC
-         LIMIT 200`
-      )
-      .all(parentMessageId) as unknown as MessageRow[];
-
     return {
       ok: true,
       parentMessage,
-      replies: this.hydrateMessages(rows),
+      replies: this.history({ roomId: parentMessage.roomId, parentMessageId })!.messages,
     };
   }
 
@@ -609,39 +589,93 @@ export class MessagesRepository {
   }
 
   getRoomMessages(roomId: string): ChatMessage[] {
+    return this.history({ roomId })!.messages;
+  }
+
+  history(request: HistoryRequest): HistoryPage | null {
+    const { roomId, parentMessageId, before, after, around } = request;
+    if ([before, after, around].filter(Boolean).length > 1) return null;
+    type Cursor = Pick<ChatMessage, 'id' | 'createdAt'>;
+    // 日時が同じ投稿もIDで区別する。境界の投稿が削除されてもページを取得できる。
+    const read = (
+      direction: 'older' | 'newer',
+      cursor?: Cursor,
+      limit = HISTORY_PAGE_SIZE,
+      inclusive = false
+    ) => {
+      const older = direction === 'older';
+      const order = older ? 'DESC' : 'ASC';
+      const operator = older ? '<' : inclusive ? '>=' : '>';
+      const rows = this.db
+        .prepare(
+          `SELECT m.id,m.room_id,m.type,m.text,m.image_url,m.image_expired,m.edited_at,m.parent_message_id,m.pinned_at,m.sender_id,m.created_at, pb.display_name AS pinned_by_name,
+         CASE WHEN m.type='chat' THEN COALESCE(u.display_name,m.sender_name) ELSE m.sender_name END AS sender_name,
+         COALESCE(u.avatar_color,'amber') AS sender_avatar_color
+         FROM messages m LEFT JOIN users u ON u.id=m.sender_id LEFT JOIN users pb ON pb.id=m.pinned_by
+         WHERE m.room_id=? AND m.parent_message_id IS ?
+         ${cursor ? `AND (m.created_at,m.id) ${operator} (?,?)` : ''}
+         ORDER BY m.created_at ${order},m.id ${order} LIMIT ?`
+        )
+        .all(
+          roomId,
+          parentMessageId ?? null,
+          ...(cursor ? [cursor.createdAt, cursor.id] : []),
+          limit + 1
+        ) as unknown as MessageRow[];
+      const more = rows.length > limit;
+      if (more) rows.pop();
+      return { rows: older ? rows.reverse() : rows, more };
+    };
+    if (around) {
+      const find = (id: string) =>
+        this.db
+          .prepare(
+            'SELECT id,created_at AS createdAt,parent_message_id AS parent FROM messages WHERE id=? AND room_id=?'
+          )
+          .get(id, roomId) as (Cursor & { parent: string | null }) | undefined;
+      const target = find(around);
+      if (!target || (parentMessageId && target.parent !== parentMessageId)) return null;
+      const threadId = !parentMessageId && target.parent ? target.parent : undefined;
+      const focus = threadId ? find(threadId) : target;
+      if (!focus || focus.parent !== (parentMessageId ?? null)) return null;
+      const left = read('older', focus, HISTORY_PAGE_SIZE / 2);
+      const right = read('newer', focus, HISTORY_PAGE_SIZE / 2, true);
+      return {
+        messages: this.hydrateMessages([...left.rows, ...right.rows]),
+        hasOlder: left.more,
+        hasNewer: right.more,
+        threadId,
+      };
+    }
+    const page = read(after ? 'newer' : 'older', after ?? before);
+    return {
+      messages: this.hydrateMessages(page.rows),
+      hasOlder: after ? true : page.more,
+      hasNewer: after ? page.more : !!before,
+    };
+  }
+
+  recordForward(messageId: string, sourceId: string) {
+    this.db
+      .prepare('INSERT INTO message_forwards(message_id,source_id) VALUES(?,?)')
+      .run(messageId, sourceId);
+  }
+
+  visibleSources(roomId: string, ids: string[], userId: string) {
+    const sources: Record<string, MessageSource> = {};
     const rows = this.db
       .prepare(
-        `SELECT
-           m.id,
-           m.room_id,
-           m.type,
-           m.text,
-           m.image_url,
-           m.image_expired,
-           m.edited_at,
-           m.parent_message_id,
-           m.pinned_at,
-           pb.display_name AS pinned_by_name,
-           m.sender_id,
-           CASE
-             WHEN m.type = 'chat' THEN COALESCE(u.display_name, m.sender_name)
-             ELSE m.sender_name
-           END AS sender_name,
-           COALESCE(u.avatar_color, 'amber') AS sender_avatar_color,
-           m.created_at
-         FROM (
-           SELECT * FROM messages
-           WHERE room_id = ? AND parent_message_id IS NULL
-           ORDER BY created_at DESC
-           LIMIT ?
-         ) m
-         LEFT JOIN users u ON u.id = m.sender_id
-         LEFT JOIN users pb ON pb.id = m.pinned_by
-         ORDER BY m.created_at ASC`
+        `SELECT f.message_id,s.id,s.room_id FROM message_forwards f
+     JOIN messages m ON m.id=f.message_id JOIN messages s ON s.id=f.source_id
+     JOIN rooms r ON r.id=s.room_id
+     JOIN room_participants rp ON rp.room_id=r.id AND rp.user_id=?
+     WHERE m.room_id=? AND r.mode!='anonymous' AND (r.mode!='personal' OR r.created_by=rp.user_id)
+       AND f.message_id IN (${ids.map(() => '?').join(',')})`
       )
-      .all(roomId, MAX_ROOM_MESSAGES_FETCH) as unknown as MessageRow[];
-
-    return this.hydrateMessages(rows);
+      .all(userId, roomId, ...ids);
+    for (const row of rows)
+      sources[String(row.message_id)] = { roomId: String(row.room_id), messageId: String(row.id) };
+    return sources;
   }
 
   listReferencedImageUrls(): Set<string> {

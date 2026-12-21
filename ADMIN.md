@@ -1,68 +1,72 @@
-# CalConne サーバー管理者向け運用マニュアル
+# CalConne administrator guide
 
-[起動・ログイン](README.md#node) ｜ [画面でのユーザー管理](README.md#users) ｜ [管理者の復旧](#recovery) ｜ [DB の初期化](#reset) ｜ [バックアップと復元](SECURITY.md)
+**English** | [日本語](ADMIN.ja.md)
+
+[Start and sign in](README.md#node) · [Manage users](README.md#users) · [Recover admin access](#recovery) · [Reset the database](#reset) · [Back up and restore](SECURITY.md#backup)
 
 <a id="audit"></a>
 
-## 監査担当者の初回設定と更新
+## Set up the auditor account
 
-1. 新規の場合は [初回起動](README.md#node) を行います。既存環境ではサーバーを停止し、[データをバックアップ](SECURITY.md)してから更新します。Node.js ではリポジトリ直下で `nvm use`、`npm run build`、`npm start` の順に実行します。Compose は `docker compose up --build -d --wait` を使います。既存のルームは通常モードのまま、起動時に列とテーブルを追加します。`db:reset` は実行しません。
-2. サーバー運用者は監査担当者だけに初期設定ファイルを安全に渡します。Node.js の既定は `server/data/initial-auditor.json`、保存先を変更した場合は `$CALCONNE_HOME/data/initial-auditor.json` です。Compose では専用端末で `docker compose exec chat cat /var/lib/calconne/data/initial-auditor.json` を使用できます。画面共有やチャットへの貼り付けは避けてください。
-3. 監査担当者はログイン画面の「監査専用画面」またはサイトの `/?audit` を開き、「初回設定」を選びます。ファイルの `password` を仮パスワード欄、`secret` をシークレットキー欄に入力して「QRコードを表示」を押します。
-4. 認証アプリでQRコードを読み取ります。同じ端末で設定するときはアプリの手動登録で `secret` を入力します（時間ベース、SHA-1、6桁、30秒）。登録キーの控えは通常管理者がアクセスできない暗号化された場所に保管してください。仮パスワードと異なる12文字以上の新しいパスワードを確認欄にも入力し、アプリに表示された6桁のコードを入力して「設定を完了してログイン」を押します。成功すると初期設定ファイルが削除されます。残っているコピーや端末上の表示も消してください。
-5. 以降は「監査ログイン」でパスワードと未使用の認証コードを入力します。セッションは最長30分で再ログインすると古いセッションが失効します。離席前にログアウトします。
+1. For a new installation, follow [first startup](README.md#node). For an upgrade, stop the server and [back up your data](SECURITY.md#backup) first. For Node.js, run `nvm use`, `npm run build` and `npm start` from the repository root. For Compose, run `docker compose up --build -d --wait`. Startup adds the required columns and tables. Existing standard rooms stay standard. **Do not run `db:reset` during an upgrade.**
+2. The server operator should deliver the setup file securely to the designated auditor only. The default path is `server/data/initial-auditor.json` or `$CALCONNE_HOME/data/initial-auditor.json` with custom storage. For Compose, use `docker compose exec chat cat /var/lib/calconne/data/initial-auditor.json` in a private terminal. Avoid screen sharing and chat.
+3. As the auditor, open **監査専用画面** on the sign-in page or navigate to `/?audit`. Select **初回設定**. Enter the file's `password` as the temporary password and `secret` as the secret key. Select **QRコードを表示** to display the QR code.
+4. Scan the QR code with your authenticator. On the same device, add `secret` manually using time-based codes, SHA-1, six digits and a 30-second period. Keep an encrypted backup of the key where regular administrators cannot access it. Enter a new password of at least 12 characters twice. It must differ from the temporary password. Enter the six-digit code and select **設定を完了してログイン**. CalConne deletes the setup file on success. Remove any remaining copies and clear the terminal display.
+5. For subsequent sign-ins, select **監査ログイン** and enter the password and an unused authenticator code. Sessions last up to 30 minutes. Signing in again revokes the previous session. Sign out before leaving your desk.
 
-監査用アカウントはDBごとに1件です。通常の管理画面や `npm run admin` からは操作できません。通常のユーザーIDを「auditor」にしても監査権限は付きません。初期ファイルを削除しても再発行されません。設定前に紛失した場合は安全に保管した控えが必要です。
+Each database has one auditor account. The admin panel and `npm run admin` cannot manage it. Naming an ordinary user `auditor` grants no audit privileges. Deleting the setup file does not regenerate it. If you lose it before enrollment, you need a secure copy.
 
-### 通報と照会
+### Review reports and identify an author
 
-- 参加中の管理者は「管理者パネル → 通報・監査 → 更新」から通報理由と本文を確認します。親投稿の削除は返信も削除します。投稿者や通報者のID、照会理由、照会結果は表示されません。
-- 監査担当者は監査専用画面で通報を更新し、該当する1件の「投稿者の照会」を選びます。理由を記入して「この投稿のみ特定する」を押すと、投稿時点の情報が表示されます。照会ごとに操作者、メッセージID、チャンネルID、理由、日時が記録されます。チャットへの参加、投稿削除、ユーザー管理はできません。
+- **Administrators** who belong to a channel can open **管理者パネル → 通報・監査 → 更新** to see the report reason and message. Deleting a parent post also deletes its replies. Administrators cannot see the author or reporter ID, the auditor's reason or the lookup result.
+- **The auditor** refreshes reports in the audit view, selects **投稿者の照会** on one report, enters a reason and selects **この投稿のみ特定する**. The result shows author information from the time of posting. Each lookup records the operator, message ID, channel ID, reason and timestamp. The auditor cannot chat, delete messages or manage users.
 
-### 監査パスワード・認証端末の復旧
+### Recover the auditor password or authenticator
 
-1. 通常管理者は担当者を別の連絡手段で確認し、「管理者パネル → 通報・監査 → リカバリーコードを発行」を押して本人にだけ渡します。初回設定済みの場合に発行できます。有効期間は10分、検証失敗は5回まで、再発行すると旧コードは失効します。
-2. 監査担当者が監査専用画面で「パスワードの復旧」を選び、リカバリーコード、認証アプリの未使用コード、新しいパスワードを入力し、確認欄にも同じパスワードを入力します。認証アプリのコードや登録キーを管理者に渡さないでください。
-3. 成功するとコードと既存セッションが失効します。次の認証コードでログインします。端末紛失時は保管した登録キーを別端末に登録します。控えも失った場合、管理者だけで解除する手段はありません。端末盗難時は登録キー自体の漏えいを想定し、監査画面へのアクセスを制限してサーバー運用者に連絡してください。パスワード復旧では登録キーは変わりません。
+1. An administrator verifies the auditor through a separate channel, opens **管理者パネル → 通報・監査 → リカバリーコードを発行** and delivers the code privately to the auditor. Recovery requires completed enrollment. The code expires after 10 minutes or five failed attempts. Issuing another code invalidates the previous one.
+2. The auditor selects **パスワードの復旧** in the audit view, enters the recovery code and an unused authenticator code, then enters the new password twice. Never give an administrator your authenticator code or enrollment key.
+3. Successful recovery invalidates the code and existing session. Sign in with the next authenticator code.
 
-## 仮パスワードの発行記録
+If the device is lost, enroll the backed-up key on a replacement device. Without that backup, an administrator alone cannot bypass the second factor. If the device was stolen, assume the key may be compromised, restrict access to the audit view and contact the server operator. Password recovery does not rotate the key.
 
-「管理者パネル → ユーザー管理」で新規ユーザーを作成するときと「仮PW発行」で再発行するときは、本人確認のうえ発行理由を1〜500文字で入力します。パスワード、認証コード、本人確認書類の内容は記入しないでください。
+## Temporary password records
 
-発行に成功すると、SQLite の `password_issue_audit_log` に操作種別、発行した管理者と対象者の内部ID・ログインID、発行日時（UTC）、理由を保存します。仮パスワードそのものは記録しません。記録に失敗した場合は発行も取り消されます。アカウント削除後もログは残ります。閲覧できる運用者を限定してください。
+When creating a user or selecting **仮PW発行** under **管理者パネル → ユーザー管理**, verify the person's identity and enter a reason of 1–500 characters. Keep passwords, authentication codes and identity document details out of this field.
+
+SQLite stores the action, internal IDs and login IDs of the administrator and recipient, UTC timestamp and reason in `password_issue_audit_log`. The log excludes the password itself. If logging fails, issuance rolls back. Records survive account deletion. Restrict access to authorized operators.
 
 <a id="recovery"></a>
 
-## 管理者の復旧
+## Recover administrator access
 
-初期管理者、既存管理者、昇格した管理者に同じ二段階認証ルールが適用されます。未設定で管理者に昇格すると、接続中のチャットは停止し、設定画面に切り替わります。登録済みの場合は設定を引き継ぎます。管理者権限を持つ間は本人も別の管理者も解除できません。一般ユーザーに戻しても自動では解除されません。
+All administrators must use two-factor authentication. Promotion pauses chat and opens enrollment if needed. Existing enrollment carries over. Nobody can disable an administrator's second factor while the account holds that role. Demotion preserves enrollment.
 
-管理者が認証端末を失った場合は、別の管理者が本人確認を行い、対象者をいったん一般ユーザーに戻してから「2段階認証解除」を行います。本人に認証アプリを再登録してもらい、確認後に再昇格します。ほかに管理者がいない場合は下の手順で別の管理者を確保します。監査用アカウントの復旧手順は別です。
+If an administrator loses a device, another administrator must verify their identity, demote them to a regular user and choose **2段階認証解除**. Have the user enroll a replacement authenticator and confirm it works before restoring the role. If no other administrator is available, follow the steps below. The [auditor account](#audit) has a separate recovery process.
 
-| 状況 | 操作 |
+| Situation | Action |
 | --- | --- |
-| 初めてサーバーを起動した | [初期管理者でログイン](README.md#node) します。権限の設定は不要です。 |
-| ほかの管理者がログインできる | その人に[管理者パネル](README.md#users)での変更を依頼します。 |
-| 管理者が全員ログインできない | サーバーの管理者が下の手順で、ログインできる信頼済みの既存ユーザーを管理者にします。 |
+| First startup | [Sign in as the initial administrator](README.md#node). The account already has admin privileges. |
+| Another administrator can sign in | Ask them to use the [admin panel](README.md#users). |
+| No administrator can sign in | A server operator can promote a trusted existing user who can sign in. |
 
-この操作ではパスワードや二段階認証は変更されません。元の管理者のパスワードを忘れた場合は、別のアカウントを管理者にした後、そのアカウントから「仮PW発行」を使えます。個人スペースや匿名チャンネルを利用している人にも発行できます。発行だけでは二段階認証は解除されません。**復旧のために DB を初期化する必要はありません。**
+The recovery menu changes roles only. If the original administrator forgot their password, the newly promoted administrator can select **仮PW発行**. This works for users of personal spaces and anonymous channels and preserves two-factor authentication. **Recovery does not require a database reset.**
 
-### 1. サーバーを止める
+### 1. Stop the server
 
-Node.js で起動しているターミナルで `Ctrl+C` を押します。作業はサーバーのデータにアクセスできる端末で行います。以下は Node.js で運用している場合の手順です。Docker の名前付きボリュームには接続しません。
+Press `Ctrl+C` in the server terminal. Work on a machine with access to the server data. These steps apply to direct Node.js deployments. The tool does not connect to Docker named volumes.
 
-### 2. メニューを開く
+### 2. Open the menu
 
-CalConne の `package.json` と `client`、`server` フォルダが並んでいる場所でターミナルを開きます。
+Open a terminal in the directory containing `package.json`, `client/` and `server/`.
 
 ```bash
 nvm use
 npm run admin
 ```
 
-表示された「対象のDB」が普段の保存先（既定は `server/data/calconne.db`）と一致することを確認します。`CALCONNE_HOME` を変更している場合はサーバーと同じ絶対パスを指定します。DB が見つからない場合、ツールは何も作成せず終了します。
+Verify the database path displayed under **対象のDB**. The default is `server/data/calconne.db`. For custom storage, use the same absolute `CALCONNE_HOME` as the server. If the database is missing, the tool exits without creating one.
 
-### 3. 操作と相手を選ぶ
+### 3. Select an action and account
 
 ```text
 1. 管理者にする
@@ -70,71 +74,73 @@ npm run admin
 3. 終了する
 ```
 
-1. 番号を入力して Enter を押します。終了する場合は `3` を選びます。
-2. 対象者のログインIDを入力します。例として `sample_user` と `@sample_user` のどちらの形式でも入力できます。表示名では検索できません。
-3. 表示名、ログインID、変更内容を確認します。正しければ半角の `y` を入力して Enter を押します。空欄で Enter を押すと中止します。
-4. 完了メッセージを確認します。変更は1回で終了します。利用停止中の人は管理者にできません。最後の管理者を一般に戻す場合は、先に別の人を管理者にします。
+1. Enter `1` to promote, `2` to demote or `3` to quit. Press Enter.
+2. Enter a login ID such as `sample_user` or `@sample_user`. Display names are not searchable here.
+3. Verify the display name, login ID and proposed change. Enter `y` and press Enter to confirm. Press Enter with an empty response to cancel.
+4. Check the result. The tool exits after one change. Suspended accounts cannot be promoted. Promote another user before demoting the last administrator.
 
-### 4. サーバーを再起動する
+### 4. Restart
 
 ```bash
 npm start
 ```
 
-[README の起動手順](README.md#node) に沿って画面を開き、対象のアカウントでログインし直します。管理者になると画面上部に「管理者パネル」が表示されます。復旧のためだけに付与した権限は、元の管理者でログインできることを確認後、管理者パネルで「一般に戻す」を選びます。
+Follow the [sign-in instructions](README.md#node). Administrators see **管理者パネル** at the top. Once the original administrator can sign in again, select **一般に戻す** to remove any temporary admin privileges.
 
-## 既存環境を更新する場合
+## Upgrade an existing installation
 
-- [バックアップ・復元手順](SECURITY.md) に従って停止中に退避し、サーバーとクライアントを同時に更新します。旧形式のセッションは初回起動時に失効します。アカウント、チャット履歴、登録モードは引き継ぎます。
-- **既存の管理者パスワードは変わりません。** 以前の共通パスワードを使っている場合は、外部から接続できない状態で変更します。旧設定の `initialAdmin.password` は読み込みません。
-- 管理者がいない状態で指定IDが既に存在する場合、自動昇格せず起動を停止します。本人を確認し、[管理者の復旧](#recovery) を実行してください。
-- Docker とローカル実行は別の保存先を使います。切り替える際は DB と画像をまとめて移行します。
+- [Back up the stopped service](SECURITY.md#backup) and upgrade the server and client together. Legacy sessions expire at first startup. Accounts, chat history and registration settings carry over.
+- **Existing administrator passwords stay unchanged.** If you still use an old shared password, change it before allowing external connections. The server ignores the legacy `initialAdmin.password` setting.
+- If no administrator exists and the configured login ID already belongs to a user, startup stops to avoid automatic promotion. Verify the user's identity and follow [administrator recovery](#recovery).
+- Docker and direct Node.js installations use separate storage. Move the database and images together when switching.
 
 <a id="reset"></a>
 
-## DB を初期化する場合（Node.js・任意）
+## Reset the database on Node.js (optional)
 
-**普段の起動やアップデートには不要です。** 最初からやり直したいときだけ実行してください。初期化後は、以前のユーザー、メッセージ、ルーム、管理設定は新しい環境に引き継がれません。
+**Use this only to start over.** The new installation will have no previous users, messages, rooms or admin settings. Routine startups and upgrades do not require this step.
 
-1. `npm start` または `npm run dev` を実行しているターミナルで `Ctrl+C` を押し、サーバーの停止を確認します。
-2. `client` と `server` フォルダが並んでいる場所で次のコマンドを実行します。保存先を変更した場合は、起動時と同じ `CALCONNE_HOME` を指定してください。
+1. Stop `npm start` or `npm run dev` with `Ctrl+C` and verify the server has stopped.
+2. Run these commands in the repository root. Use the server's usual `CALCONNE_HOME` if you changed it.
 
 ```bash
 nvm use
 npm run db:reset
 ```
 
-3. 表示された DB の場所を確認します。**半角大文字で `RESET` と入力して Enter を押した場合だけ**、`data` と `uploads` がまとめて退避されます。空欄で Enter を押すと中止します。
-4. 退避完了の表示を確認して、退避先を控えます。既定では `server/backups/before-reset-…/` です。仮パスワードや画像が含まれるため、共有しないでください。エラー時は再起動前に退避先と元のフォルダを確認してください。
-5. `npm start` を実行して、新しい DB と管理者・監査用アカウントを作成します。[初回ログインの手順](README.md#node) で新しい仮パスワードを確認します。
+3. Check the database path. Type **`RESET` in uppercase** and press Enter to move `data` and `uploads` aside together. Press Enter without typing anything to cancel.
+4. Record the backup location, normally `server/backups/before-reset-…/`. Keep it private because it may contain temporary passwords and images. If an error occurs, check the original and backup directories before restarting.
+5. Run `npm start` to create the database, initial administrator and auditor. Follow [first sign-in](README.md#node) to retrieve the new password.
 
-元に戻すにはサーバーを停止し、新しい `server/data` と `server/uploads` を別の場所に退避してから、控えておいた退避先の `data` と `uploads` を `server/` 直下に戻します。Docker の名前付きボリュームには影響しません。
+To undo a reset, stop the server, move the new `server/data` and `server/uploads` somewhere safe, then restore both directories from the backup under `server/`. This does not affect Docker named volumes.
 
-## Docker Compose で起動する場合（任意）
+<a id="docker"></a>
 
-リポジトリのルートで実行し、[http://localhost:3000](http://localhost:3000) を開きます。データは名前付きボリュームに保存されます。
+## Docker Compose (optional)
+
+Run these commands from the repository root and open [http://localhost:3000](http://localhost:3000). Compose stores data in a named volume.
 
 ```bash
 docker compose up --build -d --wait
 docker compose exec chat cat /var/lib/calconne/data/initial-admin.txt
 ```
 
-**ログインIDは `admin` です。** 2行目で表示された仮パスワードでログインし、12文字以上の新しいパスワードを設定します。仮パスワードは初回作成時にランダムに決まり、通常の初回変更が完了するとファイルを削除します。ターミナルの出力を共有しないでください。続けて管理者の二段階認証設定画面でQRコードを登録し、6桁コードを入力します。
+Sign in as **`admin`** using the randomly generated temporary password from the second command. Keep the output private. Choose a new password of at least 12 characters. The server deletes the file after the initial password change. Scan the QR code and enter the six-digit code to complete administrator enrollment.
 
-初期状態では一般登録が閉じています。管理者パネルからユーザーを作成するか、登録モードを `invite` に変更できます。停止には `docker compose down` を使います。`-v` を付けるとデータも削除されます。
+Registration starts closed. Create users in the admin panel or choose `invite` mode. Run `docker compose down` to stop the deployment. **Adding `-v` deletes the volume and its data.**
 
-## 設定（`server/config.json`）
+## Configuration
 
-公開用の既定値を `server/config.json` に置いています。秘密情報を含む設定は Git 管理外の `server/config.local.json` にコピーし、`CALCONNE_CONFIG` に絶対パスを指定します。登録モードと招待コードは DB 初期化時の値です。以後は管理者パネルで変更します。
+`server/config.json` contains public defaults. For private settings, copy it to the Git-ignored `server/config.local.json` and set `CALCONNE_CONFIG` to the absolute path. Registration mode and invite code apply during database initialization. Use the admin panel for later changes.
 
-Node.js で直接起動する場合、`CALCONNE_HOME` で data と uploads の親ディレクトリを指定できます。`INITIAL_ADMIN_PASSWORD` に初回専用の秘密値を渡した場合はファイルを作りません。作成後は環境変数から削除してください。Compose が転送する変数は [compose.yaml](compose.yaml) を参照してください。
+For direct Node.js deployments, `CALCONNE_HOME` sets the parent directory for `data` and `uploads`. Supplying `INITIAL_ADMIN_PASSWORD` on first setup skips the temporary password file. Remove the variable after account creation. See [compose.yaml](compose.yaml) for variables passed to the container.
 
-| キー | 説明 | 例 |
+| Key | Purpose | Example |
 | --- | --- | --- |
-| `port` | サーバー待ち受けポート（環境変数 `PORT` で上書き可） | `3000` |
-| `clientOrigin` | 許可オリジン。既定の設定では通常起動時は http://localhost:3000、開発時は http://localhost:5173。外部公開時は `CLIENT_ORIGIN` に公開 URL を指定 | `"http://localhost:5173"` |
-| `registrationMode` | 新規登録モード（`open` / `invite` / `closed`） | `"closed"` |
-| `registrationInviteCode` | `invite` モード時の初期招待コード（省略時は自動生成） | `"ORG-XXXX-XXXX"` |
-| `imageRetentionDays` | 添付画像の保持日数（期限切れ画像と孤立ファイルを自動削除） | `3` |
-| `reactions` | 使用できるリアクション絵文字一覧（ここ 1 箇所を変更するだけでサーバー・クライアント双方に反映） | `["👍", "❤️", ...]` |
-| `initialAdmin` | 管理者が 0 人のときのみ自動作成される初期管理者設定 | `{ loginId, displayName }` |
+| `port` | Listening port, overridden by `PORT` | `3000` |
+| `clientOrigin` | Allowed origin. Defaults to port 3000 in production and 5173 in development on localhost. Set `CLIENT_ORIGIN` to the public URL when deploying. | `"http://localhost:5173"` |
+| `registrationMode` | `open`, `invite` or `closed` | `"closed"` |
+| `registrationInviteCode` | Initial organization code for `invite` mode. Generated if omitted. | `"ORG-XXXX-XXXX"` |
+| `imageRetentionDays` | Days to retain images. Expired images and orphan files are cleaned up automatically. | `3` |
+| `reactions` | Emoji available to both server and client | `["👍", "❤️", ...]` |
+| `initialAdmin` | Initial account settings when there are no administrators | `{ loginId, displayName }` |

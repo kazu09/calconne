@@ -1,48 +1,20 @@
 # CalConne (Beta)
 
-> **Status: Beta (`v0.1.0-beta.1`)**
-> 現在開発中のベータ版です。仕様や DB スキーマは予告なく変更される可能性があります。
+**English** | [日本語](README.ja.md)
 
-**CalConne** は、Vue 3 + TypeScript + Express 5 + Socket.IO + SQLite（Node.js 組み込み `node:sqlite`）で構築されたリアルタイムチャットアプリケーションです。
-グループチャット・DM・スレッド・TOTP 2段階認証・管理者パネルなど、小規模チームや身内・社内利用を想定した機能を一通り備えています。
+CalConne is a self-hosted, real-time chat app for small teams and private groups. Run it with Node.js and SQLite on a single server. Members only need a browser.
 
----
+[Start the server](#node) · [Manage users](#users) · [Administrator guide](ADMIN.md) · [Security and backups](SECURITY.md)
 
-[管理者パネルの使い方](#users) ｜ [nvm で起動](#node) ｜ [サーバー管理者向け手順](ADMIN.md) ｜ [DB の初期化](ADMIN.md#reset)
-
-## チャットを使う方へ
-
-管理者から案内された URL をブラウザで開き、ログインIDとパスワードを入力します。仮パスワードを受け取った場合は、ログイン後に自分のパスワードを設定します。参加するだけなら Node.js のインストールもコマンド操作も不要です。
-
-### 匿名チャンネル
-
-管理者は「チャットルーム → ＋ 作成」で「匿名チャンネルとして作成」を選び、フレンドを招待します。既存ルームの種類は変更できません。参加者の投稿と返信は一律「匿名」と表示され、リアクションは件数だけが見えます。入力中表示、入退室の投稿、メンション通知、画像添付は無効です。名前や連絡先を本文に書かないでください。
-
-問題のある投稿や返信は「通報」から理由を添えて送ります。参加中の管理者は「管理者パネル → 通報・監査」で内容を確認して削除できます。一般の参加者は匿名投稿の編集・削除ができません。通報された投稿の本人確認には[監査専用画面](ADMIN.md#audit)と照会理由が必要です。[匿名性の範囲](SECURITY.md#privacy)を利用前に確認してください。
-
-### 集計
-
-1. 通常ルーム、DM、匿名チャンネルの入力欄で「集計」を押し、質問と異なる選択肢を2〜4件入力して投稿します。
-2. メッセージ内で1つ選んで「回答」を押します。作成者を含め1人1回で、回答の変更はできません。途中結果は作成者にも表示されません。
-3. 作成者が「集計結果」を押して確認すると、締め切りと同時に票数・割合・合計を別のメッセージとして投稿します。割合は小数第1位に丸め、0票ならすべて0%です。過去の結果は質問文や「集計結果」で検索し、該当する投稿を選んで表示できます。
-
-回答は常に匿名です。通常ルームとDMでは作成者名が表示されます。集計の投稿は編集・取り消しができません。匿名チャンネルでは管理者による削除の対象になります。
-
-### 個人スペース
-
-「個人スペース → ＋ 作成」で用途ごとに名前を付けます。スマートフォンでは「☰ ルーム・個人スペース・DM」から一覧を開きます。名前の変更は「ルーム編集」、削除は一覧のごみ箱から行います。投稿・編集・削除・スレッド・書式・コードブロック・リンク・画像・ピン留め・検索を自分だけで使えます。招待、集計、未読件数、通知はありません。添付画像にはほかのルームと同じ保存期限があります。
-
-パスワードを忘れた場合は、登録済みの認証アプリで再設定するか、管理者に仮パスワードの発行を依頼できます。個人スペースの所有や匿名チャンネルの利用による発行制限はありません。
+> **Beta `v0.1.0-beta.1`** — Features and the database schema may change without notice. The app interface is in Japanese. This guide includes the Japanese labels for key controls.
 
 <a id="node"></a>
 
-## サーバーを起動する（nvm・Node.js 24）
+## Start the server with Node.js 24
 
-**通常の起動は `npm start` です。** Docker は任意です。macOS・Linux で [nvm](https://github.com/nvm-sh/nvm#installing-and-updating) を用意してください。
+Install [nvm](https://github.com/nvm-sh/nvm#installing-and-updating) on macOS or Linux. Open a terminal in the repository root, where `package.json`, `client/` and `server/` are located. Run all commands from this directory. [Docker Compose](ADMIN.md#docker) is optional.
 
-CalConne の保存先で、`package.json` と `client`、`server` フォルダが並んでいる場所を開きます。以下のコマンドはすべて、その場所でターミナルを開いて実行してください。
-
-### 初回の準備と本番起動
+### First production start
 
 ```bash
 nvm install
@@ -52,172 +24,172 @@ npm run build
 npm start
 ```
 
-起動したターミナルを開いたまま、ブラウザで **[http://localhost:3000](http://localhost:3000)** を開きます。画面と API は同じポートで動きます。停止するときは `Ctrl+C` を押します。インターネットに公開する前に [HTTPS とバックアップの設定](SECURITY.md) を確認してください。
+Keep the terminal open and visit **[http://localhost:3000](http://localhost:3000)**. The web app and API share one port. Press `Ctrl+C` to stop the server. Review [HTTPS and backups](SECURITY.md) before making the server publicly accessible.
 
-### ログイン
+### Sign in
 
-- 既存の DB がある場合は、これまでのアカウントでログインします。初期化は不要です。
-- 新しい環境では初回起動時に DB と管理者 **`admin`** が自動作成されます。同じフォルダでもう一つターミナルを開き、次を実行して仮パスワードを確認します。
+If you have an existing database, use your current account. **You do not need to reset the database.**
+
+On a new installation, CalConne creates the database and the **`admin`** account automatically. Open a second terminal in the repository root to read the temporary password.
 
 ```bash
 cat server/data/initial-admin.txt
 ```
 
-初回ログイン後、仮パスワードを再入力して12文字以上の新しいパスワードを設定します。変更後に仮パスワードファイルは削除されます。新規登録は既定で停止中です。管理者パネルでユーザーを作成できます。
+Sign in, re-enter the temporary password and choose a new password of at least 12 characters. CalConne removes the password file after the change. Registration is closed by default. You can create accounts in the [admin panel](#users).
 
-**管理者と監査担当者は二段階認証が必須、一般ユーザーは任意です。** 管理者は仮パスワード変更後、または管理者への昇格時に未設定なら、画面のQRコードを認証アプリで読み取り、6桁コードを入力してください。同じ端末なら「同じ端末で設定する場合」を開いてキーを手動登録できます。設定完了までチャットや管理者機能は利用できません。次回ログインからはパスワードに加えて認証コードを入力します。
+**Two-factor authentication is required for administrators and the auditor.** Other users can opt in. After changing your temporary password or receiving admin privileges, scan the QR code with an authenticator app and enter the six-digit code if you have not already enrolled. On the same device, open **同じ端末で設定する場合** to enter the key manually. Enrollment unlocks chat and admin controls. Future sign-ins require your password and a fresh code.
 
-新規・更新ともに初回起動時に監査用アカウントが1つ作成されます。公開前に [監査担当者の初回設定](ADMIN.md#audit) を完了してください。既存のDBを初期化する必要はありません。
+On first startup after installation or upgrade, CalConne creates a single auditor account if one does not exist. Complete [auditor setup](ADMIN.md#audit) before opening access to users.
 
-### 2回目以降
+### Subsequent starts
 
 ```bash
 nvm use
 npm start
 ```
 
-更新したソースを反映するには、停止後に `npm run build` を実行してから再起動します。依存関係も変わった場合はビルド前に `npm run setup` を実行します。
+After source changes, stop the server and run `npm run build` before restarting. If dependencies have changed, run `npm run setup` before the build.
 
-### 開発するときだけ
+### Development
 
-`npm start` を停止してから以下を実行します。1つのターミナルで API と開発画面が起動し、コードの変更が反映されます。
+Stop the production server, then start the API and the development UI together with live updates.
 
 ```bash
 npm run dev
 ```
 
-開発画面は **[http://localhost:5173](http://localhost:5173)**、API はポート 3000 です。`Ctrl+C` で両方を停止します。**通常起動と開発起動は既定で同じ DB を使います。** 開発データを分ける場合は `CALCONNE_HOME="$HOME/.calconne-dev" npm run dev` のように保存先を指定してください。
+Open [http://localhost:5173](http://localhost:5173). The API uses port 3000. Press `Ctrl+C` to stop both processes. **Development and production share the same database by default.** To keep development data separate, run `CALCONNE_HOME="$HOME/.calconne-dev" npm run dev`. Changing the data directory leaves the ports unchanged.
 
-### コマンド一覧
+### Commands
 
-| 目的 | コマンド |
+| Task | Command |
 | --- | --- |
-| 依存パッケージを一括インストール | `npm run setup` |
-| 本番用にビルド | `npm run build` |
-| 通常起動 | `npm start` |
-| 開発用に同時起動 | `npm run dev` |
-| [管理者の復旧](ADMIN.md#recovery) | `npm run admin` |
-| [DB と画像を退避して初期化](ADMIN.md#reset) | `npm run db:reset`（確認あり） |
-| サーバーの自動テスト | `npm test` |
-| 型チェック | `npm run type-check` |
-| コード検査・整形 | `npm run lint` ・ `npm run format` |
-| コード検査、ビルド、テストをまとめて実行 | `npm run check` |
+| Install all dependencies | `npm run setup` |
+| Build for production | `npm run build` |
+| Start the production server | `npm start` |
+| Start development servers | `npm run dev` |
+| [Recover administrator access](ADMIN.md#recovery) | `npm run admin` |
+| [Move existing data aside and reset](ADMIN.md#reset) | `npm run db:reset` (requires confirmation) |
+| Run server tests | `npm test` |
+| Check types | `npm run type-check` |
+| Lint or format code | `npm run lint` or `npm run format` |
+| Lint, build and test | `npm run check` |
 
-[サーバーの設定・更新・Docker の手順](ADMIN.md) ｜ [バックアップと復元](SECURITY.md)
+## Using CalConne
+
+Open the URL provided by your administrator. Enter your login ID and password. If you received a temporary password, choose a new one when prompted. You can use chat without installing Node.js or running commands.
+
+### Anonymous channels
+
+Administrators can open **チャットルーム → ＋ 作成**, select **匿名チャンネルとして作成** and invite friends. Existing rooms keep their original type. Posts and replies appear under **匿名** (Anonymous). Reactions show counts only. Typing indicators, join and leave messages, mention alerts and image uploads are disabled. Avoid identifying yourself in the text.
+
+Choose **通報** to report a post or reply and provide a reason. Administrators who belong to the channel can review reports and delete posts under **管理者パネル → 通報・監査**. Regular members cannot edit or delete anonymous posts. Only the [auditor](ADMIN.md#audit) can identify a reported author through the app, one report at a time, with a recorded reason. Read the [privacy limits](SECURITY.md#privacy) before posting.
+
+### Anonymous polls
+
+1. Choose **集計** in a room, DM or anonymous channel. Enter a question and two to four distinct options.
+2. Select one answer and press **回答**. Each user, including the creator, can vote once. Votes are final. Nobody sees interim results.
+3. Only the creator can select **集計結果** and confirm. This closes voting and posts a separate snapshot with counts, percentages and the total. Percentages are rounded to one decimal place. With no votes, every option shows 0%. Search by question or **集計結果** to find past results.
+
+Votes are anonymous. Standard rooms and DMs show the creator's name. Creators cannot edit or withdraw poll messages. Administrators can delete them in anonymous channels.
+
+### Personal spaces
+
+Select **個人スペース → ＋ 作成** and name each space. On mobile, open **☰ ルーム・個人スペース・DM** first. Use **ルーム編集** to rename a space or the trash icon to delete it.
+
+Only the owner can read, post, edit, delete, search and pin messages. Threads, formatting, code blocks, links and images work as in chat. The same image retention period applies. Personal spaces have no invitations, polls, unread counts or notifications.
+
+If you forget your password, use your enrolled authenticator or ask an administrator for a temporary password. Using personal spaces or anonymous channels does not prevent recovery.
+
+### Message history
+
+Rooms and threads open at the latest 50 messages. Scroll up or select **過去のメッセージを読み込む** to load 50 more. **↓ 最新へ** shows the new message count and returns you to the latest post. Search results and pins can take you to older messages outside the loaded history.
+
+### Forward or save a message
+
+Choose **共有** on a post or reply, including someone else's. Polls and anonymous channels are excluded. Copies display the name of the person who forwarded them and the label **転送されたメッセージ**.
+
+- Select **転送**, choose another standard room or DM and press **転送する**. **Everyone at the destination can read the text and see the image, even without access to the original.** Check the audience before sharing from a private room, DM or personal space.
+- Select **個人スペースに保存**, choose a different personal space and press **保存する**. Create a space in the sidebar first if necessary.
+- Copies exclude replies and reactions. Editing or deleting the original leaves copies intact. Images expire on the normal schedule.
+- **元の投稿を見る** opens the original for authorized readers. In standard rooms, **投稿リンクをコピー** lets you share a link with members without copying the content.
 
 <a id="users"></a>
 
-## 画面でユーザーを管理する
+## Manage users
 
-1. 管理者でログインし、画面上部の **管理者パネル** を開きます。
-2. **ユーザー管理** を選び、ログインIDまたは表示名で検索します。
-3. 対象者の `@ログインID` を確認して、目的に合ったボタンを押します。新規作成と仮パスワード再発行には理由の入力が必要です。
+Sign in as an administrator and open **管理者パネル → ユーザー管理**. Search by login ID or display name, then verify the account's `@loginId` before choosing an action.
 
-| やりたいこと | ボタン |
+| Action | Button |
 | --- | --- |
-| 新しいアカウントを作る | ＋ ユーザー作成 |
-| 管理者権限を付ける | 管理者にする |
-| 管理者権限を外す | 一般に戻す |
-| パスワードを忘れた人に仮パスワードを渡す | 仮PW発行（理由必須） |
-| アカウントを停止・再開する | 利用停止・停止解除 |
+| Create an account | ＋ ユーザー作成 |
+| Grant administrator privileges | 管理者にする |
+| Return to a regular user | 一般に戻す |
+| Issue a temporary password | 仮PW発行 |
+| Suspend or reactivate an account | 利用停止 / 停止解除 |
 
-自分自身の権限はこの画面では変更できません。ほかの管理者に依頼してください。全員が管理者パネルを開けない場合は、サーバー管理者が [復旧手順](ADMIN.md#recovery) を確認してください。
+Account creation and temporary password issuance require a reason. Ask another administrator to change your own role. If no administrator can sign in, see [administrator recovery](ADMIN.md#recovery).
 
-## 主な機能
+## More features
 
-### チャット・コミュニケーション
-- **グループチャットルーム & 1対1 ダイレクトメッセージ（DM）**
-  - ルームの作成・メンバー追加・退出、フレンドとの DM 開始
-- **スレッド返信（Slack 風サイドパネル）**
-  - 任意のメッセージに対して右側のスレッドパネルで返信可能（リッチテキスト・メンション・画像添付・スレッド内入力中表示に対応）
-- **メッセージ操作**
-  - メッセージの編集・削除、重要なメッセージの **ピン留め**（上部バーから該当メッセージへジャンプ）
-  - 絵文字リアクション、入力中インジケーター、ルーム内メッセージ検索
-  - 未読数バッジ & **アクティビティドロワー**（自分宛てメンションや通知を一覧表示）
-- **リッチテキスト & 画像共有**
-  - 太字・斜体・文字色・背景色・リンク・引用（`>`）・インラインコード・コードブロック（コピーボタン付き）
-  - 画像添付機能（認証トークン＋ルーム閲覧権限チェック付きの保護配信 `/api/uploads/:filename`、保持日数経過後の自動削除）
-  - HTML 直接描画（`v-html`）を使わない AST ベースの安全なレンダリング
-- **メンション機能**
-  - `@loginId` による個人メンション、`@all` / `@here` による全体メンション
-  - ルームごとのカスタムメンショングループの作成・編集・削除
+- **Chat** — Create rooms, invite friends, leave rooms and start one-to-one DMs. Reply in a side panel with formatting, mentions, images and typing indicators. Edit, delete, pin, react and search. Unread badges and the activity drawer track mentions and notifications.
+- **Formatting** — Bold, italics, text and background colors, links, quotes (`>`), inline code and code blocks with a copy button. The renderer uses a syntax tree instead of `v-html`. Image downloads require authentication and room access.
+- **Mentions** — Use `@loginId`, `@all`, `@here` or custom groups managed per room.
+- **Friends** — Copy or regenerate a random `CC-XXXX-XXXX` friend code. Requests by login ID are off by default. Requests are rate-limited. Users can block and unblock accounts.
+- **Authentication** — Password hashing uses Node.js `crypto.scrypt`. TOTP apps such as Google Authenticator and 1Password support QR enrollment, sign-in and password recovery.
+- **Administration** — Publish and remove announcements, check online and two-factor status, reset two-factor authentication for regular users and control registration. Choose `open` for public signup, `invite` for an organization code or `closed` for admin-created accounts.
+- **Preferences** — Choose a theme saved to your account, send with `Enter` or `Ctrl/Cmd+Enter`, and toggle desktop notifications and sounds.
 
-### フレンド & プライバシー
-- **招待コード制フレンド申請**
-  - ランダムな招待コード（`CC-XXXX-XXXX`）の発行・コピー・再発行
-  - `@ユーザーID` でのフレンド申請受付 ON/OFF 切替（デフォルト OFF）
-  - フレンド申請のレート制限、ユーザーブロック／ブロック解除
+## Technology
 
-### 認証・セキュリティ・管理者機能
-- **アカウント認証 & 2段階認証（TOTP）**
-  - Node.js `crypto.scrypt` によるパスワードハッシュ化
-  - Google Authenticator / 1Password 等の認証アプリを使った 2段階認証（QR コード登録・2FA ログイン・6桁コードによるパスワード再設定）
-  - 管理者発行の仮パスワードによる初回ログイン時の強制パスワード変更
-- **管理者パネル**
-  - **お知らせ配信**: 全ユーザー向けメンテナンス通知などの作成・削除
-  - **ユーザー管理**: ユーザー一覧・オンライン状態・2段階認証設定状況の確認、管理者権限の付与／剥奪、BAN／解除、一般ユーザーの2段階認証の強制解除、仮パスワード発行、管理者による新規ユーザー作成
-  - **登録・組織設定**: 新規登録モード切替（`open` 誰でも登録可 / `invite` 組織招待コード必須 / `closed` 管理者作成のみ）
-
-### カスタマイズ & 通知
-- カラーテーマ切替（イエロー系ベースなど複数テーマ・ユーザーごとに DB 保存）
-- メッセージ送信キー設定（`Enter` 送信 / `Ctrl(Cmd)+Enter` 送信）
-- デスクトップ通知（ブラウザ通知）＆通知音の ON/OFF 切替
-
----
-
-## 技術スタック
-
-| 領域 | 技術 |
+| Layer | Tools |
 | --- | --- |
-| フロントエンド | Vue 3, TypeScript, Vite 8, Bootstrap 5 (`bootstrap-vue-next`), Socket.IO Client |
-| バックエンド | Node.js 24+, Express 5, TypeScript (`tsx`), Socket.IO, `node:sqlite`, `qrcode` |
-| 型共有 | `shared/types.ts`（サーバー・クライアント単一ソース） |
+| Client | Vue 3, TypeScript, Vite 8, Bootstrap 5 (`bootstrap-vue-next`), Socket.IO Client |
+| Server | Node.js 24+, Express 5, TypeScript (`tsx`), Socket.IO, `node:sqlite`, `qrcode` |
+| Shared types | [shared/types.ts](shared/types.ts) |
 
----
-
-## ディレクトリ構成
+## Project layout
 
 ```text
 calconne/
 ├── .nvmrc
 ├── shared/
-│   └── types.ts                # サーバー・クライアント共通の型定義
+│   └── types.ts                # Shared types
 ├── server/
-│   ├── config.json             # サーバー設定ファイル
-│   ├── data/                   # SQLite DB ファイル（Git 管理外）
-│   ├── uploads/                # 添付画像保存先（Git 管理外）
+│   ├── config.json             # Server configuration
+│   ├── data/                   # SQLite data (ignored by Git)
+│   ├── uploads/                # Images (ignored by Git)
 │   └── src/
-│       ├── index.ts            # サーバー起動エントリポイント
-│       ├── config.ts           # config.json ローダー
-│       ├── db/                 # SQLite スキーマ・マイグレーション・リポジトリ
-│       ├── lib/                # パスワードハッシュ・TOTP 2FA・画像保存・レート制限
-│       ├── services/           # 認証・セッション・メンション処理
-│       ├── routes/             # REST API（認証・保護付き画像配信）
-│       ├── socket/             # Socket.IO ハンドラ（ルーム・メッセージ・フレンド・管理）
-│       └── scripts/            # CLI ユーティリティ（管理者権限設定など）
+│       ├── index.ts            # Server entry point
+│       ├── config.ts           # Configuration loader
+│       ├── db/                 # Schema, migrations and repositories
+│       ├── lib/                # Passwords, TOTP, uploads and rate limits
+│       ├── services/           # Authentication, sessions and mentions
+│       ├── routes/             # HTTP routes and image access
+│       ├── socket/             # Socket.IO event handlers
+│       └── scripts/            # CLI tools
 └── client/
     └── src/
-        ├── App.vue             # アプリケーションシェル
-        ├── main.ts             # エントリポイント
-        ├── api/                # HTTP API クライアント
-        ├── composables/        # Socket.IO 接続・セッション状態管理
+        ├── App.vue             # Application shell
+        ├── main.ts             # Client entry point
+        ├── api/                # HTTP client
+        ├── composables/        # Socket.IO and session state
         ├── components/
-        │   ├── auth/           # ログイン・登録・強制パスワード変更
-        │   ├── layout/         # ヘッダー・サイドバー
-        │   ├── chat/           # メッセージ一覧・入力フォーム・スレッド・画像表示
-        │   └── modals/         # 設定・管理者パネル・アクティビティ
-        ├── styles/             # テーマ CSS
-        ├── types/              # フロント固有型（shared/types.ts を再エクスポート）
-        └── utils/              # リッチテキスト解析・通知・アバター色
+        │   ├── auth/           # Login, registration and password changes
+        │   ├── layout/         # Header and sidebar
+        │   ├── chat/           # Messages, composer, threads and images
+        │   └── modals/         # Settings, administration and activity
+        ├── styles/             # Theme CSS
+        ├── types/              # Client types and shared exports
+        └── utils/              # Rich text, notifications and avatar colors
 ```
 
----
+## SQLite database
 
-## DB 設計（SQLite）
+The server stores data in `server/data/calconne.db` by default, with WAL mode and foreign keys enabled. On startup, [schema.ts](server/src/db/schema.ts) creates tables and applies migrations while preserving existing data.
 
-ローカル SQLite（`server/data/calconne.db` / `WAL` モード・外部キー制約有効）を使用し、起動時に [server/src/db/schema.ts](server/src/db/schema.ts) によってテーブル作成と非破壊マイグレーションを自動実行します。
-
-### ER 図
+### Entity relationships
 
 ```mermaid
 erDiagram
@@ -238,76 +210,71 @@ erDiagram
     users ||--o{ activities : "receives"
 ```
 
-### テーブル一覧（全 14 テーブル）
+### Tables
 
-| テーブル名 | 役割 | 主なカラム |
+| Table | Purpose | Key columns |
 | --- | --- | --- |
-| `users` | ユーザーアカウント・プロフィール・認証情報 | `id`, `login_id`, `display_name`, `avatar_color`, `theme`, `role`, `friend_code`, `allow_id_friend_request`, `is_banned`, `totp_secret`, `totp_enabled`, `must_change_password`, `password_hash` |
-| `password_issue_audit_log` | 管理者による仮パスワードの発行記録 | `action`, `operator_id`, `target_id`, `created_at`, `reason` |
-| `audit_account` | 監査専用の認証・復旧 | `singleton`, `password_hash`, `secret`, `session_hash`, `recovery_hash` |
-| `anonymous_authors`, `anonymous_reports`, `reported_authors`, `audit_log` | 投稿者の対応、通報時点の記録、照会履歴 | `message_id` |
-| `polls`, `poll_voters`, `poll_results` | 集計、回答済みの記録、確定結果 | `message_id` |
-| `sessions` | セッショントークンのハッシュ管理（有効期限 30 日） | `token`, `user_id`, `created_at`, `expires_at` |
-| `friendships` | フレンド申請・承認関係 | `id`, `requester_id`, `addressee_id`, `status` (`pending` / `accepted`) |
-| `user_blocks` | ユーザーブロック関係 | `blocker_id`, `blocked_id`, `created_at` |
-| `rooms` | グループルームおよび 1対1 DM | `id`, `name`, `mode`（standard / anonymous / personal）,  `type` (`group` / `dm`), `is_private`, `created_by`, `dm_key` |
-| `room_participants` | ルーム参加メンバー（多対多） | `room_id`, `user_id` |
-| `messages` | メッセージ・スレッド返信・ピン留め・画像参照 | `id`, `room_id`, `type` (`chat` / `system`), `text`, `image_url`, `image_expired`, `edited_at`, `parent_message_id`, `pinned_at`, `pinned_by`, `sender_id` |
-| `message_reactions` | メッセージへの絵文字リアクション | `message_id`, `user_id`, `emoji`, `created_at` |
-| `room_reads` | ルームごとの最終閲覧時刻（未読件数算出用） | `user_id`, `room_id`, `last_read_at` |
-| `room_mention_groups` | ルーム固有のカスタムメンショングループ | `id`, `room_id`, `handle`, `created_by` |
-| `room_mention_group_members` | メンショングループ所属ユーザー | `group_id`, `user_id` |
-| `activities` | ユーザー宛て通知・アクティビティ履歴 | `id`, `user_id`, `kind`, `actor_name`, `room_id`, `message_id`, `summary`, `is_read` |
-| `announcements` | 管理者からの全体お知らせ・メンテナンス告知 | `id`, `title`, `body`, `severity` (`info` / `warning` / `maintenance`), `is_active` |
-| `app_settings` | アプリ全体設定（登録モード・組織招待コード等） | `key`, `value`, `updated_at` |
+| `users` | Accounts, profiles and credentials | `id`, `login_id`, `display_name`, `avatar_color`, `theme`, `role`, `friend_code`, `allow_id_friend_request`, `is_banned`, `totp_secret`, `totp_enabled`, `must_change_password`, `password_hash` |
+| `password_issue_audit_log` | Temporary password issuance | `action`, `operator_id`, `target_id`, `created_at`, `reason` |
+| `audit_account` | Auditor authentication and recovery | `singleton`, `password_hash`, `secret`, `session_hash`, `recovery_hash` |
+| `anonymous_authors`, `anonymous_reports`, `reported_authors`, `audit_log` | Anonymous authors, report snapshots and lookups | `message_id` |
+| `polls`, `poll_voters`, `poll_results` | Polls, participation and results | `message_id` |
+| `sessions` | Session token hashes (30-day lifetime) | `token`, `user_id`, `created_at`, `expires_at` |
+| `friendships` | Friend requests and friendships | `id`, `requester_id`, `addressee_id`, `status` (`pending` / `accepted`) |
+| `user_blocks` | Blocked accounts | `blocker_id`, `blocked_id`, `created_at` |
+| `rooms` | Group rooms and DMs | `id`, `name`, `mode` (standard / anonymous / personal), `type` (`group` / `dm`), `is_private`, `created_by`, `dm_key` |
+| `room_participants` | Room membership | `room_id`, `user_id` |
+| `messages` | Posts, replies, pins and image references | `id`, `room_id`, `type` (`chat` / `system`), `text`, `image_url`, `image_expired`, `edited_at`, `parent_message_id`, `pinned_at`, `pinned_by`, `sender_id` |
+| `message_forwards` | Copies and their originals | `message_id`, `source_id` |
+| `message_reactions` | Emoji reactions | `message_id`, `user_id`, `emoji`, `created_at` |
+| `room_reads` | Read positions for unread counts | `user_id`, `room_id`, `last_read_at` |
+| `room_mention_groups` | Room mention groups | `id`, `room_id`, `handle`, `created_by` |
+| `room_mention_group_members` | Mention group membership | `group_id`, `user_id` |
+| `activities` | Activity and notifications | `id`, `user_id`, `kind`, `actor_name`, `room_id`, `message_id`, `summary`, `is_read` |
+| `announcements` | Announcements and maintenance notices | `id`, `title`, `body`, `severity` (`info` / `warning` / `maintenance`), `is_active` |
+| `app_settings` | Registration and organization settings | `key`, `value`, `updated_at` |
 
----
+## API and real-time events
 
-## API / 通信設計
+HTTP handles authentication, accounts and images. Socket.IO handles live chat, rooms, friendships and administration. The server checks sessions when connecting and during use.
 
-認証・アカウント操作・画像アップロード／保護配信は REST API、リアルタイムのチャット・ルーム・フレンド・管理操作は Socket.IO（接続時と通信中にセッションを検証）で処理します。
-
-保護された操作は HttpOnly Cookie とログイン応答の照合値の両方を使います。HTTP では `Authorization: Bearer <照合値>`、Socket.IO では `auth.token` で照合値を渡します。旧クライアントとは互換性がありません。
+Protected operations require an HttpOnly cookie and the verification value returned at login. Send the value as `Authorization: Bearer <value>` over HTTP or `auth.token` over Socket.IO. Older clients are incompatible.
 
 ### REST API
 
-| メソッド & パス | 認証 | 用途 |
+| Method and path | Access | Purpose |
 | --- | --- | --- |
-| `GET /health` | 不要 | ヘルスチェック |
-| `GET /api/auth/policy` | 不要 | 新規登録モード（`open` / `invite` / `closed`）の取得 |
-| `POST /api/auth/register` | 不要 | 新規アカウント登録 |
-| `POST /api/auth/login` | 不要 | ログイン（2FA 有効時は TOTP コード検証あり） |
-| `GET /api/auth/me` | 必要 | 現在のログインユーザー情報取得 |
-| `POST /api/auth/logout` | 必要 | ログアウト（セッション破棄） |
-| `POST /api/auth/change-password` | 必要 | パスワード変更（初回強制変更含む） |
-| `POST /api/auth/reset-password-totp` | 不要 | 認証アプリの 6 桁コードによるパスワード再設定 |
-| `POST /api/auth/totp/setup` / `enable` / `disable` | 必要 | TOTP 2段階認証の QR 発行・有効化・無効化 |
-| `POST /api/auth/delete-account` | 必要 | アカウント削除 |
-| `/api/audit/admin/reports`（GET）、`/api/audit/admin/recovery`（POST） | 管理者 | 参加中の通報一覧、復旧コード発行 |
-| `POST /api/audit/setup` | 初回の仮パスワードとシークレットキー | 登録用QRコードの表示 |
-| `POST /api/audit/login`、`POST /api/audit/recover` | 監査用の認証情報とTOTP | ログイン、パスワード再設定 |
-| `/api/audit/reports`（GET）、`/api/audit/identify`・`/api/audit/logout`（POST） | 監査専用 | 通報一覧、1件の照会、ログアウト |
-| `POST /api/uploads/image` | 必要 | 画像アップロード（`server/uploads/` に保存） |
-| `GET /api/uploads/:filename` | 必要 | 権限チェック付き画像配信（所属ルームの画像のみ返却） |
+| `GET /health` | Public | Health check |
+| `GET /api/auth/policy` | Public | Registration mode |
+| `POST /api/auth/register` | Registration policy | Create account |
+| `POST /api/auth/login` | Credentials | Sign in with TOTP if enabled |
+| `GET /api/auth/me` | Signed in | Current account |
+| `POST /api/auth/logout` | Signed in | Revoke session |
+| `POST /api/auth/change-password` | Signed in | Change password, including on first login |
+| `POST /api/auth/reset-password-totp` | Six-digit TOTP | Reset password |
+| `POST /api/auth/totp/setup` / `enable` / `disable` | Signed in | Generate QR code or manage TOTP |
+| `POST /api/auth/delete-account` | Signed in | Delete account |
+| `GET /api/audit/admin/reports`, `POST /api/audit/admin/recovery` | Admin | View reports in joined channels or issue a recovery code |
+| `POST /api/audit/setup` | Temporary password and secret key | Display enrollment QR code |
+| `POST /api/audit/login`, `POST /api/audit/recover` | Auditor credentials and TOTP | Sign in or reset password |
+| `GET /api/audit/reports`, `POST /api/audit/identify`, `POST /api/audit/logout` | Auditor | List reports, identify one author or sign out |
+| `POST /api/uploads/image` | Signed in | Upload an image to `server/uploads/` |
+| `GET /api/uploads/:filename` | Room member | Retrieve an authorized image |
 
-### Socket.IO イベント（主な系統）
+### Main Socket.IO events
 
-- **セッション・ユーザー設定**: `session:init`, `user:update-profile`, `user:update-theme`, `user:regenerate-friend-code`, `user:update-friend-privacy`, `user:block` / `user:unblock`
-- **フレンド・DM**: `friend:request` / `accept` / `reject` / `remove`, `dm:open`
-- **ルーム・メンショングループ**: `room:create` / `join` / `rename` / `invite` / `kick` / `leave` / `delete`, `mention-group:create` / `update` / `delete`
-- **メッセージ・スレッド**: `message:send` / `edit` / `delete` / `react` / `pin` / `search`, `thread:load`, `typing:update`, `activity:mark-read`
-- 匿名投稿の通報には `message:report`、集計には `poll:create`、`poll:vote`、`poll:close` を使います。`poll:state` は接続本人の作成・回答状況だけを返します。
-- **管理者操作**: `admin:list-users`, `admin:set-role`, `admin:set-banned`, `admin:reset-totp`, `admin:reset-password`, `admin:create-user`, `admin:get-registration-policy` / `update-registration-policy`, `announcement:create` / `toggle` / `delete`
+- **Sessions and preferences** — `session:init`, `user:update-profile`, `user:update-theme`, `user:regenerate-friend-code`, `user:update-friend-privacy`, `user:block` / `user:unblock`
+- **Friends and DMs** — `friend:request` / `accept` / `reject` / `remove`, `dm:open`
+- **Rooms and mention groups** — `room:create` / `join` / `rename` / `invite` / `remove-member` / `leave` / `delete`, `mention-group:save` / `delete`
+- **Messages and threads** — `message:send` / `edit` / `delete` / `react` / `pin` / `search`, `thread:load`, `typing:update`, `activity:mark-read`
+- **Administration** — `admin:list-users`, `admin:set-role`, `admin:set-banned`, `admin:reset-totp`, `admin:reset-password`, `admin:create-user`, `admin:get-registration-policy` / `update-registration-policy`, `announcement:create` / `toggle` / `delete`
+- **History and sharing** — `message:history` loads pages, `message:forward` creates copies and `message:sources` returns accessible originals.
+- **Reports and polls** — `message:report`, `poll:create`, `poll:vote`, `poll:close`. The `poll:state` event only returns the current user's creation and voting status.
 
----
+## Beta notes
 
-## ベータ版の注意点・今後の予定
+Mobile layouts are still evolving. Before public deployment, set a strong administrator password, enable HTTPS through a reverse proxy such as Caddy or Nginx and schedule [regular backups](SECURITY.md#backup).
 
-- **モバイル向けレスポンシブ UI** は今後対応予定です（現在はデスクトップ幅での利用を前提としています）。
-- インターネット上に公開して運用する場合は、リバースプロキシ（Nginx / Caddy 等）による **HTTPS 化**、強力な初期パスワードへの変更、定期バックアップなどの運用対策を行ってください。
-
----
-
-## ライセンス
+## License
 
 [MIT License](LICENSE)

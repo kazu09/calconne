@@ -3,7 +3,9 @@
     <div class="thread-header">
       <div class="thread-title-wrap">
         <h3 class="thread-title">スレッド</h3>
-        <span class="thread-count-pill">{{ replies.length }}件の返信</span>
+        <span class="thread-count-pill"
+          >{{ parentMessage?.replyCount ?? replies.length }}件の返信</span
+        >
       </div>
       <button
         type="button"
@@ -15,45 +17,49 @@
       </button>
     </div>
 
-    <div ref="scrollRef" class="thread-scroll">
-      <div v-if="loading" class="thread-empty">スレッドを読み込んでいます...</div>
-      <template v-else-if="parentMessage">
-        <!-- 親メッセージ -->
-        <div class="thread-parent-card">
-          <div class="thread-msg-head">
-            <span class="thread-avatar" :style="getAvatarStyle(parentMessage.senderAvatarColor)">
-              {{ parentMessage.senderName.slice(0, 1) || '?' }}
-            </span>
-            <strong class="thread-sender">{{ parentMessage.senderName }}</strong>
-            <span class="thread-time">{{ parentMessage.time }}</span>
-            <span v-if="parentMessage.editedAt" class="thread-edited">(編集済み)</span>
+    <HistoryView :history="history" :count="replies.length" thread
+      ><template #header>
+        <div v-if="loading" class="thread-empty">スレッドを読み込んでいます...</div>
+        <template v-else-if="parentMessage">
+          <!-- 親メッセージ -->
+          <div class="thread-parent-card">
+            <div class="thread-msg-head">
+              <span class="thread-avatar" :style="getAvatarStyle(parentMessage.senderAvatarColor)">
+                {{ parentMessage.senderName.slice(0, 1) || '?' }}
+              </span>
+              <strong class="thread-sender">{{ parentMessage.senderName }}</strong>
+              <span class="thread-time">{{ parentMessage.time }}</span>
+              <span v-if="parentMessage.editedAt" class="thread-edited">(編集済み)</span>
+            </div>
+            <div v-if="parentMessage.imageUrl" class="thread-image-wrap">
+              <ChatImage
+                :image-url="parentMessage.imageUrl"
+                :auth-token="authToken"
+                img-class="thread-image"
+                @open-lightbox="lightboxUrl = $event"
+              />
+            </div>
+            <div v-else-if="parentMessage.imageExpired" class="thread-image-expired">
+              🖼️ 画像の保存期間が終了しました
+            </div>
+            <div v-if="parentMessage.text" class="thread-text">
+              <RichTextRenderer :nodes="getRichNodes(parentMessage)" />
+            </div>
           </div>
-          <div v-if="parentMessage.imageUrl" class="thread-image-wrap">
-            <ChatImage
-              :image-url="parentMessage.imageUrl"
-              :auth-token="authToken"
-              img-class="thread-image"
-              @open-lightbox="lightboxUrl = $event"
-            />
-          </div>
-          <div v-else-if="parentMessage.imageExpired" class="thread-image-expired">
-            🖼️ 画像の保存期間が終了しました
-          </div>
-          <div v-if="parentMessage.text" class="thread-text">
-            <RichTextRenderer :nodes="getRichNodes(parentMessage)" />
-          </div>
-        </div>
 
-        <div class="thread-divider">
-          <span>{{
-            replies.length > 0 ? `${replies.length}件の返信` : 'まだ返信はありません'
-          }}</span>
-        </div>
-
+          <div class="thread-divider">
+            <span>{{
+              replies.length > 0 ? `${parentMessage.replyCount}件の返信` : 'まだ返信はありません'
+            }}</span>
+          </div>
+        </template></template
+      >
+      <template v-if="!loading && parentMessage">
         <!-- スレッド返信一覧 -->
         <div
           v-for="reply in replies"
           :key="reply.id"
+          :data-history-id="reply.id"
           class="thread-reply-item"
           :class="{ 'thread-reply-self': reply.senderId === currentUserId }"
         >
@@ -91,6 +97,7 @@
           </div>
 
           <template v-else>
+            <ForwardLabel v-if="reply.forwarded" :id="reply.id" :sharing="sharing" />
             <div v-if="reply.imageUrl" class="thread-image-wrap">
               <ChatImage
                 :image-url="reply.imageUrl"
@@ -129,6 +136,14 @@
                 </div>
               </div>
 
+              <button
+                type="button"
+                class="thread-action-btn"
+                v-if="reply.senderId !== 'anonymous' && (sharing.canCopyLink || !reply.poll)"
+                @click="sharing.select(reply)"
+              >
+                共有
+              </button>
               <ReportButton
                 v-if="reply.senderId === 'anonymous'"
                 :message-id="reply.id"
@@ -182,7 +197,7 @@
           </template>
         </div>
       </template>
-    </div>
+    </HistoryView>
 
     <!-- スレッド内入力中インジケーター -->
     <div v-if="threadTypingText" class="thread-typing-bar" aria-live="polite">
@@ -223,8 +238,12 @@
 </template>
 
 <script setup lang="ts">
+import type { Sharing } from '@/composables/useMessageSharing';
+import ForwardLabel from './ForwardLabel.vue';
+import HistoryView from './HistoryView.vue';
+import type { Timeline } from '@/composables/useHistory';
 import ReportButton from './ReportButton.vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type {
   ChatMessage,
   MentionGroup,
@@ -241,6 +260,8 @@ import RichTextRenderer from './RichTextRenderer.vue';
 const props = defineProps<{
   parentMessage: ChatMessage | null;
   replies: ChatMessage[];
+  history: Timeline;
+  sharing: Sharing;
   loading: boolean;
   disabled: boolean;
   currentUserId: string;
@@ -269,8 +290,6 @@ const emit = defineEmits<{
   react: [payload: { messageId: string; emoji: string }];
   typing: [payload: { parentMessageId: string; isTyping: boolean }];
 }>();
-
-const scrollRef = ref<HTMLDivElement | null>(null);
 
 const openPickerId = ref<string | null>(null);
 const confirmDeleteId = ref<string | null>(null);
@@ -388,16 +407,6 @@ async function confirmDelete(messageId: string): Promise<void> {
   await props.onDeleteMessage(messageId);
 }
 
-watch(
-  () => props.replies.length,
-  async () => {
-    await nextTick();
-    if (scrollRef.value) {
-      scrollRef.value.scrollTop = scrollRef.value.scrollHeight;
-    }
-  }
-);
-
 function handleDocumentPointerDown(event: PointerEvent): void {
   const target = event.target as Element | null;
   if (openPickerId.value && !target?.closest('.thread-picker-anchor')) {
@@ -493,16 +502,6 @@ onBeforeUnmount(() => {
   font-size: 1.1rem;
   line-height: 1;
   cursor: pointer;
-}
-
-.thread-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0.9rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
 }
 
 .thread-empty {

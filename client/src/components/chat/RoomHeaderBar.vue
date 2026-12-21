@@ -284,7 +284,10 @@
             <button
               type="button"
               class="search-result-item"
-              @click="emit('jump-to-message', item.id, item)"
+              @click="
+                emit('jump-to-message', item.id);
+                toggleSearch();
+              "
             >
               <div class="search-result-meta">
                 <span class="search-result-sender">{{ item.senderName }}</span>
@@ -340,7 +343,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'invite-user': [targetUserId: string];
   'leave-room': [];
-  'jump-to-message': [messageId: string, item: ChatMessage];
+  'jump-to-message': [messageId: string];
 }>();
 
 const headerContainerRef = ref<HTMLElement | null>(null);

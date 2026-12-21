@@ -1,10 +1,14 @@
-# CalConne の運用とセキュリティ
+# CalConne security and operations
 
-## 外部公開前
+**English** | [日本語](SECURITY.ja.md)
 
-1. 初回セットアップをローカルで完了し、管理者のパスワードを変更して TOTP を設定します。旧版から更新する場合も既存の管理者、登録モード、招待コードを確認します。
-2. 単一の Node.js プロセスで運用します。Compose は既定でホストの 127.0.0.1 のみにポートを公開します。外部アクセスは HTTPS 対応のリバースプロキシを経由させ、HTTP と WebSocket の両方を同じオリジンに転送します。専用ホスト名を使用してください。
-3. 例として、ホスト上で Caddy を使う場合は下記のドメインを変更し、`CLIENT_ORIGIN=https://chat.example.org docker compose up -d --build` で反映します。末尾のスラッシュは省きます。HTTPS 設定時は Secure Cookie を使用します。プロキシ側でも通信量とリクエスト数を制限してください。
+[Getting started](README.md#node) · [Administrator guide](ADMIN.md) · [Privacy limits](#privacy) · [Backup](#backup) · [Restore](#restore)
+
+## Before exposing the server to the internet
+
+1. Complete setup locally. Change the administrator password and enroll in TOTP. When upgrading, review the existing administrators, registration mode and invite code.
+2. Run one Node.js process. Compose binds to `127.0.0.1` on the host by default. Use a dedicated hostname and an HTTPS reverse proxy that forwards HTTP and WebSocket traffic to the same origin.
+3. For Caddy on the host, replace the example domain below and run `CLIENT_ORIGIN=https://chat.example.org docker compose up -d --build` with your own origin, without a trailing slash. CalConne uses Secure cookies when configured for HTTPS. Limit traffic volume and request rates at the proxy.
 
 ```caddyfile
 chat.example.org {
@@ -12,30 +16,40 @@ chat.example.org {
 }
 ```
 
-4. 既定では転送元ヘッダーを信頼しません。プロキシ経由では複数人が同じ IP 制限を共有する場合があります。直前の信頼できるプロキシの IP または CIDR だけをサーバーの `TRUST_PROXY` に設定できます。Compose の場合は環境変数をサービスに追加します。プロキシ側で転送ヘッダーを管理し、バックエンドへの直接アクセスを遮断してください。
-5. `/health` の応答、ディスクの空き、エラー件数を監視します。画像は 1 件 5 MiB、1 人毎分 10 件、合計は既定で 1 GiB です。合計は `UPLOAD_QUOTA_BYTES` で変更できます。アップロード後にサーバーが再起動した場合、未送信の画像は再アップロードしてください。未送信ファイルは 24 時間経過後の定期処理で削除されます。
+4. The server ignores forwarded headers by default. Behind a proxy, users may share an IP rate limit. Set `TRUST_PROXY` only to the IP address or CIDR of the trusted proxy immediately in front of the server. With Compose, add the variable to the service environment. Configure the proxy to control forwarded headers and block direct access to the backend.
+5. Monitor `/health`, available disk space and errors. Image limits are 5 MiB per file, 10 uploads per user per minute and 1 GiB of total storage by default. Adjust total storage with `UPLOAD_QUOTA_BYTES`. If the server restarts before an uploaded image is sent, upload it again. Periodic cleanup removes unsent files after 24 hours.
 
 <a id="privacy"></a>
 
-## 匿名性と個人スペースの保護範囲
+## Privacy limits
 
-**サーバーやデータベースへ直接アクセスできる運用者に対して、完全な匿名性やプライバシーは保証できません。** DB、ログ、バックアップを読める人は投稿者情報、TOTP登録キー、個人スペースの内容などにアクセスできる可能性があります。通常管理者にホストやバックアップへのアクセスを付与せず、監査担当者と役割を分けてください。
+**CalConne cannot guarantee anonymity or privacy against operators with direct server or database access.** People with access to the database, logs or backups may see authorship records, TOTP enrollment keys and personal content. Keep host access, application administration and auditing separate. Restrict access to backups.
 
-- 匿名投稿はチャット用データに共通の表示名とIDを使います。チャンネル作成者は招待管理のため参加者を確認できます。書き方、本文、リンク、投稿時刻、少人数での利用、オンライン状況からの推測は防げません。匿名チャンネルの画像は位置情報などの流出を防ぐため送信できません。
-- 通報理由と本文は参加中の管理者と監査担当者が読めます。通報と投稿者情報の控えは、投稿、アカウント、ルームの削除後も残ります。通報・監査ログに自動削除期限はありません。運用前に利用目的と保存方針を定め、参加者に周知してください。ログは同じDBにあり、サーバー運用者による改変を防ぐ機能はありません。
-- 集計では回答済みのユーザーIDと選択肢別の件数を別々に保存し、確定時に回答済みの記録を削除します。少人数の集計、特にDMでは公開結果と自分の回答から相手の選択を推測できます。厳密な秘密投票には向きません。
-- 個人スペースの内容、画像、検索結果は所有者のセッションだけに返します。端末の共用、セッションの流出、本人による転載からは保護できません。管理者は個人スペースや匿名チャンネルの利用者にも仮パスワードを発行できます。発行理由は監査ログに記録されますが、管理者によるなりすましを防ぐことはできません。本人としてログインすると、個人スペースや匿名集計の作成状況が見えるため、管理者権限の付与を限定してください。監査用アカウントは仮パスワード発行の対象外です。
-- [監査担当者の初回設定と復旧](ADMIN.md#audit) を公開前に確認してください。監査用の認証情報、復旧コード、照会結果をログやチケットに残さないでください。復旧手順の参考資料は OWASP の [パスワード復旧](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) と [多要素認証](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html) です。
+- **Anonymous channels** use a shared display name and ID in chat data. Channel creators can see members to manage invitations. Writing style, message content, links, timing, small groups and online status can reveal identity. Image uploads are disabled to reduce metadata leaks such as location.
+- **Reports** include the message and reason. Administrators who belong to the channel and the auditor can read them. Reports and associated author records survive deletion of the post, account or room. Reports and audit logs have no automatic expiration. Define and communicate their purpose and retention policy before launch. The logs share the application database and a host operator can alter them.
+- **Polls** store voter IDs separately from counts per option. Closing a poll removes participation records. In small groups, especially DMs, people may infer another person's vote from their own answer and the published totals. Avoid these polls for strict secret ballots.
+- **Personal spaces** return messages, images and search results only to the owner's session. Shared devices, stolen sessions and voluntary forwarding can expose content. Administrators can issue temporary passwords to users of personal spaces and anonymous channels. Logging the reason does not prevent impersonation. Anyone who signs in as the user can see their spaces and which anonymous polls they created. Limit administrator privileges. Administrators cannot issue temporary passwords for the auditor.
+- Review [auditor enrollment and recovery](ADMIN.md#audit) before launch. Keep audit credentials, recovery codes and identification results out of logs and tickets. See the OWASP guides on [password recovery](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) and [multifactor authentication](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
 
-## 二段階認証とログイン状態
+## Message history and forwarding
 
-通常アカウントのセッションと二段階認証の登録状態はSQLiteに保存されます。認証にはHttpOnly Cookieとブラウザの照合値の両方を使用します。同じブラウザで別アカウントにログインすると、先に開いたタブで「再ログインしてください」と表示されることがあります。複数の通常アカウントを同時に使う場合はブラウザのプロファイルを分けてください。二段階認証の登録が完了すると、登録前に発行されたほかのセッションは失効します。
+History requests require an active connection to the room and permission to read it. A message link alone grants no access.
 
-## バックアップ
+When someone forwards or saves a message, the server checks read access at the source and posting rights at the destination. Members can copy other people's posts and replies outside private rooms and DMs. The copy appears under the forwarder's name. Anonymous channels cannot be the source or destination. Broadcasts omit the original room and message IDs. The server returns those IDs separately to authorized readers.
 
-DB にメッセージ、TOTP 秘密鍵、ユーザー情報が含まれます。エンドツーエンド暗号化はありません。運用者のアクセスを制限し、バックアップは暗号化したストレージに保管してください。設定とコードのバージョンも記録します。
+**Forwarding creates an independent message and image.** Destination members can still read copies after losing access to the original. Deleting the original cannot recall copies made by others. Names, URLs and sensitive information in text or images remain visible. Forwarding does not resend mention alerts.
 
-管理者と監査担当者の初回設定後、仮パスワードと監査用の初期設定ファイルが削除されたことを確認します。旧版から更新する前は現行版のデータを先に退避してください。保存中の書き込みを避けるためサービスを停止し、SQLite の WAL を含む data と uploads を同じ時点で保存します。以下は Compose 用です。
+## Two-factor authentication and sessions
+
+SQLite stores regular account sessions and two-factor enrollment. Authentication combines an HttpOnly cookie with a browser-held verification value. Signing in to another account in the same browser may cause an earlier tab to display **再ログインしてください** (please sign in again). Use separate browser profiles for simultaneous accounts. Completing enrollment invalidates other sessions issued before enrollment.
+
+<a id="backup"></a>
+
+## Back up your data
+
+The database contains messages, TOTP secrets and user details. CalConne does not provide end-to-end encryption. Restrict operator access, store backups on encrypted storage and record the configuration and code version.
+
+After administrator and auditor setup, verify that both initial credential files have been removed. Back up the current installation before upgrades. Stop writes by stopping the service. Capture `data` (including the SQLite WAL) and `uploads` together. For Docker Compose, use the following commands.
 
 ```bash
 umask 077
@@ -47,11 +61,13 @@ tar -tzf "$archive" > /dev/null
 docker compose start chat
 ```
 
-バックアップに失敗した場合はそのファイルを復元に使わず、サービスの再開を確認してください。Node.js 直接起動の場合は停止後に `tar -C server -czf "$archive" data uploads` を使用します。保存先を変更している場合は server を実際の親ディレクトリに置き換えます。
+If a backup fails, discard the failed archive and verify that the service has restarted. For direct Node.js deployments, set `archive` as above, stop the server and run `tar -C server -czf "$archive" data uploads`. Replace `server` with your storage root if customized. Verify the archive and restart the server.
 
-## 復元
+<a id="restore"></a>
 
-既存データを上書きせず、空の保存先を使用します。信頼できるアーカイブだけを展開します。次の例では未使用の Compose プロジェクト名を選んでください。元の環境はそのまま残ります。
+## Restore from a backup
+
+Use an empty destination and a trusted archive. Set `archive` to the backup file. The Compose example uses a separate project to preserve the original installation. Verify that the generated project name is unused before continuing.
 
 ```bash
 project="calconne-restore-$(date +%Y%m%d%H%M%S)"
@@ -69,4 +85,6 @@ docker compose -p "$project" run --rm -T --no-deps chat node -e '
 CHAT_PORT=3300 CLIENT_ORIGIN=http://localhost:3300 docker compose -p "$project" up -d --wait
 ```
 
-復元後は全員が再ログインします。管理者権限、登録モード、過去のメッセージ、保存期限内の画像を検証し、必要なパスワード変更と招待コードの再発行を行ってから切り替えます。直接起動では空のディレクトリに展開し、同様に整合性を検証して通常・監査セッションと監査復旧コードを無効化してから `CALCONNE_HOME` で指定します。
+Everyone must sign in again. Before switching over, verify administrator privileges, registration settings, message history and unexpired images. Change passwords and reissue invite codes as needed.
+
+For direct Node.js deployments, extract into an empty directory, perform the same integrity check and revoke regular sessions, auditor sessions and auditor recovery codes. Set `CALCONNE_HOME` to the restored directory before starting the server.

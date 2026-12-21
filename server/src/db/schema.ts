@@ -269,6 +269,12 @@ export function initializeDatabaseSchema(
   }
 
   db.exec(`
+    CREATE TABLE IF NOT EXISTS message_forwards (
+      message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+      source_id TEXT REFERENCES messages(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_forward_source ON message_forwards(source_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_history ON messages(room_id,parent_message_id,created_at,id);
     CREATE INDEX IF NOT EXISTS idx_messages_parent_created
       ON messages (parent_message_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_messages_room_pinned

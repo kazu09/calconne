@@ -180,6 +180,7 @@
                 </div>
 
                 <MessageList
+                  :sharing="sharing"
                   :poll-actions="pollActions"
                   :poll-state="pollState"
                   :messages="messages"
@@ -188,7 +189,8 @@
                   :participants="roomParticipants"
                   :mention-groups="roomMentionGroups"
                   :is-dm="Boolean(activeDm)"
-                  :highlighted-message-id="highlightedMessageId"
+                  :history="roomHistory"
+                  :key="currentRoomId"
                   :allowed-reactions="allowedReactions"
                   :auth-token="authToken"
                   :on-edit-message="handleEditMessage"
@@ -230,6 +232,8 @@
               </div>
 
               <ThreadPanel
+                :sharing="sharing"
+                :history="threadHistory"
                 :key="activeThreadParentId"
                 :anonymous="activeGroupRoom?.mode === 'anonymous'"
                 :disable-mentions="!!activeGroupRoom && activeGroupRoom.mode !== 'standard'"
@@ -287,6 +291,7 @@
         </main>
       </div>
 
+      <ShareDialog v-if="sharing.state.selected" :sharing="sharing" :user-id="currentUser.id" />
       <AdminPanelModal
         :token="authToken ?? ''"
         :on-delete-message="handleDeleteMessage"
@@ -347,6 +352,7 @@ import AdminTotpSetup from '@/components/auth/AdminTotpSetup.vue';
 import AuthView from '@/components/auth/AuthView.vue';
 import ForcePasswordChangeView from '@/components/auth/ForcePasswordChangeView.vue';
 import MessageInputForm from '@/components/chat/MessageInputForm.vue';
+import ShareDialog from '@/components/chat/ShareDialog.vue';
 import MessageList from '@/components/chat/MessageList.vue';
 import RoomHeaderBar from '@/components/chat/RoomHeaderBar.vue';
 import ThreadPanel from '@/components/chat/ThreadPanel.vue';
@@ -392,7 +398,9 @@ const {
   members,
   roomParticipants,
   roomMentionGroups,
-  highlightedMessageId,
+  sharing,
+  roomHistory,
+  threadHistory,
   sidebarError,
   sidebarSuccess,
   noticeMessage,

@@ -11,7 +11,6 @@ import {
 } from '../../../shared/types';
 
 export const SESSION_TTL_DAYS = 30;
-export const MAX_ROOM_MESSAGES_FETCH = 200;
 export const MAX_ACTIVITIES_FETCH = 50;
 export const MENTION_GROUP_HANDLE_PATTERN = /^[a-zA-Z0-9_-]{2,20}$/;
 export const FRIEND_CODE_PATTERN = /^CC-[A-Z0-9]{4}-[A-Z0-9]{4}$/i;
