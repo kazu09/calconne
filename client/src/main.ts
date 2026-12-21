@@ -7,6 +7,7 @@ import './styles/themes.css';
 
 import App from './App.vue';
 
-const app = createApp(App);
+import AuditView from './components/audit/AuditView.vue';
+const app = createApp(new URLSearchParams(location.search).has('audit') ? AuditView : App);
 app.use(createBootstrap());
 app.mount('#app');

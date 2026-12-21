@@ -10,10 +10,16 @@
       v-else-if="currentUser.mustChangePassword && authToken"
       :user="currentUser"
       :auth-token="authToken"
-      @completed="handleForcedPasswordChanged"
+      @completed="handleRequiredSetupCompleted"
       @logout="handleLogout"
     />
 
+    <AdminTotpSetup
+      v-else-if="requiresAdminTotp(currentUser) && authToken"
+      :token="authToken"
+      @completed="handleRequiredSetupCompleted"
+      @logout="handleLogout"
+    />
     <div v-else id="chat-app">
       <AppHeader
         :connected="isConnected"
@@ -51,8 +57,18 @@
         </button>
       </div>
 
-      <div class="chat-body">
+      <button
+        v-if="currentRoomId"
+        type="button"
+        class="mobile-navigation"
+        :aria-expanded="showRooms"
+        @click="showRooms = !showRooms"
+      >
+        {{ showRooms ? '← チャットに戻る' : '☰ ルーム・個人スペース・DM' }}
+      </button>
+      <div class="chat-body" :class="{ 'show-rooms': showRooms || !currentRoomId }">
         <ChatLayoutSidebar
+          :is-admin="currentUser.role === 'admin'"
           :rooms="rooms"
           :dms="dms"
           :friends-state="friendsState"
@@ -63,7 +79,10 @@
           :avatar-color="currentUser.avatarColor"
           :feedback-error="sidebarError"
           :feedback-success="sidebarSuccess"
-          @select-room="handleSelectRoom"
+          @select-room="
+            showRooms = false;
+            handleSelectRoom($event);
+          "
           @create-room="handleCreateRoom"
           @delete-room="handleDeleteRoom"
           @open-dm="handleOpenDm"
@@ -161,6 +180,8 @@
                 </div>
 
                 <MessageList
+                  :poll-actions="pollActions"
+                  :poll-state="pollState"
                   :messages="messages"
                   :current-user-id="currentUser.id"
                   :current-login-id="currentUser.loginId"
@@ -172,6 +193,8 @@
                   :auth-token="authToken"
                   :on-edit-message="handleEditMessage"
                   :on-delete-message="handleDeleteMessage"
+                  :on-report="handleReport"
+                  :is-admin="currentUser.role === 'admin'"
                   class="flex-grow-1"
                   @react="handleReactMessage"
                   @open-thread="handleOpenThread"
@@ -179,13 +202,20 @@
                 />
 
                 <div v-if="typingIndicatorText" class="typing-indicator-bar" aria-live="polite">
-                  <span class="typing-dots" aria-hidden="true">
-                    <span /><span /><span />
-                  </span>
+                  <span class="typing-dots" aria-hidden="true"> <span /><span /><span /> </span>
                   <span>{{ typingIndicatorText }}</span>
                 </div>
 
+                <small v-if="activeGroupRoom?.mode === 'anonymous'" class="px-3"
+                  >匿名投稿です。通報時は監査担当者が理由を記録して投稿者を照会できます。画像は添付できません。</small
+                >
                 <MessageInputForm
+                  :anonymous="activeGroupRoom?.mode === 'anonymous'"
+                  :disable-mentions="!!activeGroupRoom && activeGroupRoom.mode !== 'standard'"
+                  :key="currentRoomId"
+                  :on-create-poll="
+                    activeGroupRoom?.mode === 'personal' ? undefined : pollActions.create
+                  "
                   :disabled="!isConnected"
                   :room-name="activeTitle"
                   :is-dm="Boolean(activeDm)"
@@ -200,6 +230,9 @@
               </div>
 
               <ThreadPanel
+                :key="activeThreadParentId"
+                :anonymous="activeGroupRoom?.mode === 'anonymous'"
+                :disable-mentions="!!activeGroupRoom && activeGroupRoom.mode !== 'standard'"
                 v-if="activeThreadParentId"
                 :parent-message="activeThreadParent"
                 :replies="threadReplies"
@@ -216,6 +249,8 @@
                 :auth-token="authToken"
                 :on-edit-message="handleEditMessage"
                 :on-delete-message="handleDeleteMessage"
+                :on-report="handleReport"
+                :is-admin="currentUser.role === 'admin'"
                 @close="closeThread"
                 @send-reply="handleSendThreadReply"
                 @react="handleReactMessage"
@@ -242,8 +277,10 @@
               </div>
               <h2 class="welcome-title">ようこそ、{{ currentUser.displayName }} さん</h2>
               <p class="welcome-desc">
-                あなたのフレンド招待コードは <code class="welcome-code">{{ currentUser.friendCode }}</code> です。<br />
-                知り合いにコードを共有するか、左の「<strong>フレンド + 追加</strong>」から相手の招待コードを入力すると安全にやり取りを始められます。
+                あなたのフレンド招待コードは
+                <code class="welcome-code">{{ currentUser.friendCode }}</code> です。<br />
+                知り合いにコードを共有するか、左の「<strong>フレンド + 追加</strong
+                >」から相手の招待コードを入力すると安全にやり取りを始められます。
               </p>
             </div>
           </div>
@@ -251,6 +288,8 @@
       </div>
 
       <AdminPanelModal
+        :token="authToken ?? ''"
+        :on-delete-message="handleDeleteMessage"
         v-if="isAdminModalOpen && currentUser.role === 'admin'"
         :current-user-id="currentUser.id"
         :announcements="announcements"
@@ -302,7 +341,9 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { requiresAdminTotp } from '@/types/chat';
+import AdminTotpSetup from '@/components/auth/AdminTotpSetup.vue';
 import AuthView from '@/components/auth/AuthView.vue';
 import ForcePasswordChangeView from '@/components/auth/ForcePasswordChangeView.vue';
 import MessageInputForm from '@/components/chat/MessageInputForm.vue';
@@ -316,6 +357,7 @@ import AdminPanelModal from '@/components/modals/AdminPanelModal.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import { useChatSession } from '@/composables/useChatSession';
 
+const showRooms = ref(false);
 const pinsBarRef = ref<HTMLElement | null>(null);
 
 const {
@@ -338,6 +380,8 @@ const {
   announcements,
   allowedReactions,
   currentRoomId,
+  pollActions,
+  pollState,
   messages,
   pinnedMessages,
   isPinsExpanded,
@@ -367,7 +411,7 @@ const {
   handleUpdateDesktopNotify,
   handleUpdateSoundNotify,
   handleAuthenticated,
-  handleForcedPasswordChanged,
+  handleRequiredSetupCompleted,
   handleLogout,
   handleAccountDeleted,
   handleUserUpdated,
@@ -414,6 +458,7 @@ const {
   handleTypingUpdate,
   handleThreadTypingUpdate,
   handleEditMessage,
+  handleReport,
   handleDeleteMessage,
 } = useChatSession();
 
@@ -430,6 +475,9 @@ function handleGlobalKeyDown(event: KeyboardEvent): void {
   }
 }
 
+watch(currentRoomId, () => {
+  showRooms.value = false;
+});
 onMounted(() => {
   document.addEventListener('pointerdown', handleGlobalPointerDown);
   document.addEventListener('keydown', handleGlobalKeyDown);
@@ -448,8 +496,9 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
-    'Yu Gothic UI', sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
+    sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -821,5 +870,34 @@ body,
   letter-spacing: 0.04em;
   color: var(--cc-text);
   user-select: all;
+}
+.mobile-navigation {
+  display: none;
+}
+@media (max-width: 850px) {
+  .mobile-navigation {
+    display: block;
+    text-align: left;
+    background: var(--cc-surface-soft);
+    border: none;
+    border-bottom: 1px solid var(--cc-border);
+    color: var(--cc-text);
+    padding: 0.45rem 0.75rem;
+    font-size: 0.85rem;
+  }
+  .chat-body.show-rooms .sidebar {
+    width: 100%;
+  }
+  .chat-body.show-rooms .main-chat-area,
+  .chat-body:not(.show-rooms) .sidebar {
+    display: none;
+  }
+  .room-workspace:has(.thread-panel) .room-primary-col {
+    display: none;
+  }
+  .room-workspace .thread-panel {
+    width: 100%;
+    max-width: 100%;
+  }
 }
 </style>

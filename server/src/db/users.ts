@@ -492,6 +492,8 @@ export class UsersRepository {
     if (!targetRow) {
       return { ok: false, error: '対象のユーザーが見つかりません。' };
     }
+    if (targetRow.role === 'admin')
+      return { ok: false, error: '管理者の二段階認証は解除できません。' };
     if (targetRow.totp_enabled !== 1) {
       return { ok: false, error: 'このユーザーは二要素認証が有効になっていません。' };
     }
@@ -540,7 +542,6 @@ export class UsersRepository {
     if (targetRow.is_banned === 1) {
       return { ok: false, error: '利用停止中のユーザーには仮パスワードを発行できません。' };
     }
-
     this.db
       .prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
       .run(nextHash, targetUserId);

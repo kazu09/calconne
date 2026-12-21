@@ -6,12 +6,7 @@ export type AnnouncementSeverity = 'info' | 'warning' | 'maintenance';
 export type AvatarColor = 'amber' | 'coral' | 'emerald' | 'sky' | 'violet' | 'slate';
 export type ThemeName = 'yellow' | 'ocean' | 'dark';
 export type ActivityKind =
-  | 'mention'
-  | 'reaction'
-  | 'friend_request'
-  | 'friend_accepted'
-  | 'room_invite'
-  | 'announcement';
+  'mention' | 'reaction' | 'friend_request' | 'friend_accepted' | 'room_invite' | 'announcement';
 
 export const AVATAR_COLORS: readonly AvatarColor[] = [
   'amber',
@@ -23,6 +18,10 @@ export const AVATAR_COLORS: readonly AvatarColor[] = [
 ] as const;
 
 export const THEME_NAMES: readonly ThemeName[] = ['yellow', 'ocean', 'dark'] as const;
+
+export function requiresAdminTotp(user: Pick<AuthUser, 'role' | 'totpEnabled'>): boolean {
+  return user.role === 'admin' && !user.totpEnabled;
+}
 
 export interface AuthUser {
   id: string;
@@ -100,11 +99,13 @@ export interface FriendsStatePayload {
 }
 
 export interface MessageReaction {
+  count?: number;
   emoji: string;
   userIds: string[];
 }
 
 export interface ChatMessage {
+  poll?: PollCard;
   id: string;
   roomId: string;
   type: MessageType;
@@ -200,6 +201,7 @@ export interface ActivityItem {
 }
 
 export interface RoomSummary {
+  mode: RoomMode;
   id: string;
   name: string;
   type: 'group';
@@ -255,6 +257,7 @@ export interface JoinRoomResponse {
 }
 
 export interface CreateRoomPayload {
+  mode?: RoomMode;
   name: string;
   memberIds?: string[];
 }
@@ -439,6 +442,23 @@ export interface UserProfileUpdatedEvent {
 }
 
 export interface ClientToServerEvents {
+  'poll:create': (
+    payload: PollDraft & { roomId: string },
+    callback: (res: ActionResult) => void
+  ) => void;
+  'poll:vote': (
+    payload: { roomId: string; messageId: string; option: number },
+    callback: (res: ActionResult) => void
+  ) => void;
+  'poll:close': (
+    payload: { roomId: string; messageId: string },
+    callback: (res: ActionResult) => void
+  ) => void;
+  'message:report': (
+    payload: { messageId: string; reason: string },
+    callback: (res: ActionResult) => void
+  ) => void;
+
   'session:init': (
     payload: SessionInitPayload,
     callback: (res: SessionInitResponse) => void
@@ -451,9 +471,7 @@ export interface ClientToServerEvents {
     payload: { theme: ThemeName },
     callback: (res: UpdateProfileResponse) => void
   ) => void;
-  'user:regenerate-friend-code': (
-    callback: (res: UpdateProfileResponse) => void
-  ) => void;
+  'user:regenerate-friend-code': (callback: (res: UpdateProfileResponse) => void) => void;
   'user:update-friend-privacy': (
     payload: { allowIdFriendRequest: boolean },
     callback: (res: UpdateProfileResponse) => void
@@ -466,9 +484,7 @@ export interface ClientToServerEvents {
     payload: { targetUserId: string },
     callback: (res: BlockActionResponse) => void
   ) => void;
-  'admin:list-users': (
-    callback: (res: AdminUsersResponse) => void
-  ) => void;
+  'admin:list-users': (callback: (res: AdminUsersResponse) => void) => void;
   'admin:set-role': (
     payload: { targetUserId: string; role: UserRole },
     callback: (res: AdminUsersResponse) => void
@@ -482,11 +498,11 @@ export interface ClientToServerEvents {
     callback: (res: AdminUsersResponse) => void
   ) => void;
   'admin:reset-password': (
-    payload: { targetUserId: string },
+    payload: { targetUserId: string; reason: string },
     callback: (res: AdminTempPasswordResponse) => void
   ) => void;
   'admin:create-user': (
-    payload: { loginId: string; displayName: string },
+    payload: { loginId: string; displayName: string; reason: string },
     callback: (res: AdminTempPasswordResponse) => void
   ) => void;
   'admin:get-registration-policy': (
@@ -512,18 +528,9 @@ export interface ClientToServerEvents {
     payload: { friendUserId: string },
     callback: (res: FriendActionResponse) => void
   ) => void;
-  'room:join': (
-    payload: { roomId: string },
-    callback: (res: JoinRoomResponse) => void
-  ) => void;
-  'room:create': (
-    payload: CreateRoomPayload,
-    callback: (res: CreateRoomResponse) => void
-  ) => void;
-  'room:delete': (
-    payload: { roomId: string },
-    callback: (res: DeleteRoomResponse) => void
-  ) => void;
+  'room:join': (payload: { roomId: string }, callback: (res: JoinRoomResponse) => void) => void;
+  'room:create': (payload: CreateRoomPayload, callback: (res: CreateRoomResponse) => void) => void;
+  'room:delete': (payload: { roomId: string }, callback: (res: DeleteRoomResponse) => void) => void;
   'room:invite': (
     payload: { roomId: string; targetUserId: string },
     callback: (res: InviteRoomResponse) => void
@@ -536,10 +543,7 @@ export interface ClientToServerEvents {
     payload: { roomId: string; targetUserId: string },
     callback: (res: RemoveRoomMemberResponse) => void
   ) => void;
-  'room:leave': (
-    payload: { roomId: string },
-    callback: (res: LeaveRoomResponse) => void
-  ) => void;
+  'room:leave': (payload: { roomId: string }, callback: (res: LeaveRoomResponse) => void) => void;
   'mention-group:save': (
     payload: { roomId: string; groupId?: string; handle: string; memberIds: string[] },
     callback: (res: MentionGroupActionResponse) => void
@@ -564,12 +568,9 @@ export interface ClientToServerEvents {
     payload: { announcementId: string },
     callback: (res: AnnouncementActionResponse) => void
   ) => void;
-  'dm:open': (
-    payload: { targetUserId: string },
-    callback: (res: OpenDmResponse) => void
-  ) => void;
+  'dm:open': (payload: { targetUserId: string }, callback: (res: OpenDmResponse) => void) => void;
   'message:send': (
-    payload: { text?: string; imageUrl?: string; parentMessageId?: string },
+    payload: { roomId?: string; text?: string; imageUrl?: string; parentMessageId?: string },
     callback?: (res: SendMessageResponse) => void
   ) => void;
   'thread:load': (
@@ -604,6 +605,7 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
+  'poll:state': (state: PollState) => void;
   'auth:user-updated': (user: AuthUser) => void;
   'user:profile-updated': (payload: UserProfileUpdatedEvent) => void;
   'account:banned': (payload: { message: string }) => void;
@@ -627,4 +629,40 @@ export interface ServerToClientEvents {
   'room:deleted': (payload: RoomDeletedEvent) => void;
   'dm:notify': (payload: DmNotifyEvent) => void;
   'mention:notify': (payload: MentionNotifyEvent) => void;
+}
+
+export type RoomMode = 'standard' | 'anonymous' | 'personal';
+export interface ReportSummary {
+  id: string;
+  roomId: string;
+  roomName: string;
+  messageId: string;
+  text: string;
+  reason: string;
+  createdAt: string;
+  deleted: boolean;
+}
+export interface AuditAuthor {
+  userId: string;
+  loginId: string;
+  displayName: string;
+}
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface PollDraft {
+  question: string;
+  options: string[];
+}
+export type PollCard = PollDraft &
+  (
+    | { kind: 'question'; closed: boolean }
+    | { kind: 'result'; counts: number[]; total: number; percentages: number[] }
+  );
+export interface PollState {
+  roomId: string;
+  created: string[];
+  answered: string[];
 }

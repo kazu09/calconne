@@ -131,6 +131,7 @@ dist
 
 server/config.local.json
 initial-admin.txt
+initial-auditor.json
 *.backup
 backups/
 *.db-*

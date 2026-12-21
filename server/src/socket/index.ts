@@ -1,3 +1,5 @@
+import { requiresAdminTotp } from '../../../shared/types';
+import { registerPollHandlers } from './registerPollHandlers';
 import { sessionToken } from '../services/session';
 import { digestToken } from '../lib/auth';
 import { onEvent } from './validation';
@@ -17,7 +19,7 @@ export function attachSocketServer(ctx: SocketContext): void {
       return;
     }
     const user = db.auth.getUserByToken(token);
-    if (!user || user.mustChangePassword) {
+    if (!user || user.mustChangePassword || requiresAdminTotp(user)) {
       next(new Error('UNAUTHORIZED'));
       return;
     }
@@ -29,7 +31,7 @@ export function attachSocketServer(ctx: SocketContext): void {
   io.on('connection', (socket) => {
     const valid = () => {
       const fresh = db.auth.getUserBySessionId(socket.data.sessionId);
-      return fresh && !fresh.mustChangePassword;
+      return fresh && !fresh.mustChangePassword && !requiresAdminTotp(fresh);
     };
     socket.use((_packet, proceed) => {
       if (!valid()) {
@@ -84,8 +86,11 @@ export function attachSocketServer(ctx: SocketContext): void {
         allowedReactions: config.reactions,
         messages: activeRoomId ? db.messages.getRoomMessages(activeRoomId) : [],
         pinnedMessages: activeRoomId ? db.messages.getPinnedMessages(activeRoomId) : [],
-        members: activeRoomId ? presence.getRoomMembers(activeRoomId) : [],
-        participants: activeRoomId ? db.rooms.getRoomParticipants(activeRoomId) : [],
+        members:
+          activeRoomId && db.rooms.getRoomById(activeRoomId)?.mode === 'standard'
+            ? presence.getRoomMembers(activeRoomId)
+            : [],
+        participants: activeRoomId ? ctx.visibleParticipants(activeRoomId, freshUser.id) : [],
         mentionGroups: activeRoomId ? db.rooms.listMentionGroupsForRoom(activeRoomId) : [],
       });
     });
@@ -93,6 +98,7 @@ export function attachSocketServer(ctx: SocketContext): void {
     registerFriendHandlers(socket, ctx);
     registerRoomHandlers(socket, ctx);
     registerMessageHandlers(socket, ctx);
+    registerPollHandlers(socket, ctx);
     registerAdminHandlers(socket, ctx);
 
     socket.on('disconnect', () => {
@@ -101,7 +107,7 @@ export function attachSocketServer(ctx: SocketContext): void {
         if (removed.roomId) {
           typing.clearRoomForUser(removed.roomId, removed.user.id);
           const room = db.rooms.getRoomById(removed.roomId);
-          if (room?.type === 'group') {
+          if (room?.type === 'group' && room.mode === 'standard') {
             const leaveMsg = db.messages.appendMessage({
               roomId: removed.roomId,
               type: 'system',
@@ -112,7 +118,8 @@ export function attachSocketServer(ctx: SocketContext): void {
             io.to(removed.roomId).emit('message:new', leaveMsg);
             ctx.emitRoomsUpdatedForRoom(removed.roomId);
           }
-          io.to(removed.roomId).emit('room:members', presence.getRoomMembers(removed.roomId));
+          if (room?.mode === 'standard')
+            io.to(removed.roomId).emit('room:members', presence.getRoomMembers(removed.roomId));
         }
         ctx.notifyFriendsPresenceChanged(removed.user.id);
         console.log(`ユーザーが切断しました: ${removed.user.loginId} (${socket.id})`);

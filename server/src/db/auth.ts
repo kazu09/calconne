@@ -344,6 +344,7 @@ export class AuthRepository {
     if (!row) {
       return { ok: false, error: 'ユーザーが見つかりません。' };
     }
+    if (row.role === 'admin') return { ok: false, error: '管理者の二段階認証は解除できません。' };
     if (row.totp_enabled !== 1 || !row.totp_secret) {
       return { ok: false, error: '二要素認証は有効になっていません。' };
     }
@@ -508,6 +509,7 @@ export class AuthRepository {
       this.db.prepare('DELETE FROM rooms WHERE id = ?').run(dmRoomId);
     }
 
+    this.db.prepare("DELETE FROM rooms WHERE mode='personal' AND created_by=?").run(userId);
     this.db.prepare('UPDATE rooms SET created_by = NULL WHERE created_by = ?').run(userId);
 
     this.db.prepare('DELETE FROM users WHERE id = ?').run(userId);

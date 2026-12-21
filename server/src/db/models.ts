@@ -78,6 +78,7 @@ export interface PublicUserRow {
 }
 
 export interface RoomRow {
+  mode: import('../../../shared/types').RoomMode;
   id: string;
   name: string;
   type: RoomType;

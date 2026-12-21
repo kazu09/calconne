@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import {
+  type RoomMode,
   type AuthUser,
   type DmSummary,
   type MentionGroup,
@@ -29,7 +30,7 @@ export class RoomsRepository {
   getRoomById(roomId: string): RoomRow | null {
     const row = this.db
       .prepare(
-        'SELECT id, name, type, is_default, is_private, created_by, dm_key, created_at FROM rooms WHERE id = ?'
+        'SELECT id, name, type, mode, is_default, is_private, created_by, dm_key, created_at FROM rooms WHERE id = ?'
       )
       .get(roomId) as RoomRow | undefined;
     return row ?? null;
@@ -40,15 +41,27 @@ export class RoomsRepository {
     if (!room) {
       return false;
     }
+    if (room.mode === 'personal' && room.created_by !== userId) return false;
     const participant = this.db
       .prepare('SELECT 1 FROM room_participants WHERE room_id = ? AND user_id = ?')
       .get(roomId, userId);
     return Boolean(participant);
   }
 
+  canPost(roomId: string, userId: string) {
+    if (!this.canAccessRoom(roomId, userId)) return false;
+    if (this.getRoomById(roomId)?.type !== 'dm') return true;
+    const peer = this.getRoomParticipantIds(roomId).find((id) => id !== userId);
+    return Boolean(
+      peer && this.friends.areFriends(userId, peer) && !this.users.isBlockedEitherWay(userId, peer)
+    );
+  }
+
   getRoomParticipantIds(roomId: string): string[] {
     const rows = this.db
-      .prepare('SELECT user_id FROM room_participants WHERE room_id = ?')
+      .prepare(
+        `SELECT rp.user_id FROM room_participants rp JOIN rooms r ON rp.room_id=r.id WHERE room_id = ? AND (r.mode<>'personal' OR r.created_by=rp.user_id)`
+      )
       .all(roomId) as Array<{ user_id: string }>;
     return rows.map((row) => row.user_id);
   }
@@ -59,7 +72,8 @@ export class RoomsRepository {
         `SELECT u.id, u.login_id, u.display_name, u.avatar_color
          FROM room_participants rp
          JOIN users u ON u.id = rp.user_id
-         WHERE rp.room_id = ?
+         JOIN rooms r ON r.id=rp.room_id
+         WHERE rp.room_id = ? AND (r.mode<>'personal' OR r.created_by=rp.user_id)
          ORDER BY u.display_name COLLATE NOCASE ASC`
       )
       .all(roomId) as Array<{
@@ -80,11 +94,11 @@ export class RoomsRepository {
   listVisibleGroupRoomsForUser(userId: string): RoomRow[] {
     return this.db
       .prepare(
-        `SELECT r.id, r.name, r.type, r.is_default, r.is_private, r.created_by, r.dm_key, r.created_at
+        `SELECT r.id, r.name, r.type, r.mode, r.is_default, r.is_private, r.created_by, r.dm_key, r.created_at
          FROM rooms r
          JOIN room_participants rp
            ON rp.room_id = r.id AND rp.user_id = ?
-         WHERE r.type = 'group'
+         WHERE r.type = 'group' AND (r.mode<>'personal' OR r.created_by=rp.user_id)
          ORDER BY r.created_at ASC`
       )
       .all(userId) as unknown as RoomRow[];
@@ -92,9 +106,16 @@ export class RoomsRepository {
 
   createPrivateGroupRoom(params: {
     rawName: string;
+    mode?: RoomMode;
     createdByUserId: string;
     memberIds?: string[];
   }): { ok: true; room: RoomRow; invitedUserIds: string[] } | { ok: false; error: string } {
+    const mode = params.mode ?? 'standard';
+    if (mode === 'personal' && params.memberIds?.length)
+      return { ok: false, error: '個人スペースには招待できません。' };
+    if (mode === 'anonymous' && this.users.getUserById(params.createdByUserId)?.role !== 'admin') {
+      return { ok: false, error: '匿名チャンネルは管理者だけが作成できます。' };
+    }
     const name = params.rawName.trim();
     if (!name) {
       return { ok: false, error: 'ルーム名を入力してください。' };
@@ -108,10 +129,10 @@ export class RoomsRepository {
 
     this.db
       .prepare(
-        `INSERT INTO rooms (id, name, type, is_default, is_private, created_by, dm_key, created_at)
-         VALUES (?, ?, 'group', 0, 1, ?, NULL, ?)`
+        `INSERT INTO rooms (id, name, type, mode, is_default, is_private, created_by, dm_key, created_at)
+         VALUES (?, ?, 'group', ?, 0, 1, ?, NULL, ?)`
       )
-      .run(id, name, params.createdByUserId, createdAt);
+      .run(id, name, mode, params.createdByUserId, createdAt);
 
     const insertParticipant = this.db.prepare(
       'INSERT OR IGNORE INTO room_participants (room_id, user_id) VALUES (?, ?)'
@@ -135,6 +156,7 @@ export class RoomsRepository {
         id,
         name,
         type: 'group',
+        mode,
         is_default: 0,
         is_private: 1,
         created_by: params.createdByUserId,
@@ -151,7 +173,7 @@ export class RoomsRepository {
     targetUserId: string
   ): { ok: true; targetUser: AuthUser; roomName: string } | { ok: false; error: string } {
     const room = this.getRoomById(roomId);
-    if (!room || room.type !== 'group') {
+    if (!room || room.type !== 'group' || room.mode === 'personal') {
       return { ok: false, error: '対象のグループルームが見つかりません。' };
     }
     if (room.created_by !== requesterUserId) {
@@ -207,7 +229,7 @@ export class RoomsRepository {
     targetUserId: string
   ): { ok: true; targetUser: AuthUser; roomName: string } | { ok: false; error: string } {
     const room = this.getRoomById(roomId);
-    if (!room || room.type !== 'group') {
+    if (!room || room.type !== 'group' || room.mode === 'personal') {
       return { ok: false, error: '対象のグループルームが見つかりません。' };
     }
     if (room.created_by !== requesterUserId) {
@@ -248,6 +270,7 @@ export class RoomsRepository {
     if (!room || room.type !== 'group') {
       return { ok: false, error: '対象のグループルームが見つかりません。' };
     }
+    if (!this.canAccessRoom(roomId, userId)) return { ok: false, error: '参加していません。' };
     if (room.created_by === userId) {
       return {
         ok: false,
@@ -488,6 +511,7 @@ export class RoomsRepository {
     if (
       !room ||
       room.type !== 'group' ||
+      room.mode !== 'standard' ||
       !this.canAccessRoom(params.roomId, params.requesterUserId)
     ) {
       return { ok: false, error: 'このルームでメンショングループを編集する権限がありません。' };

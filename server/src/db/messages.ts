@@ -17,11 +17,13 @@ import {
   type MessageType,
 } from '../../../shared/types';
 
+import type { PollsRepository } from './polls';
 import type { RoomsRepository } from './rooms';
 export class MessagesRepository {
   constructor(
     private readonly db: DatabaseSync,
-    private readonly rooms: RoomsRepository
+    private readonly rooms: RoomsRepository,
+    private readonly polls: PollsRepository
   ) {}
   getMessageById(messageId: string): {
     id: string;
@@ -57,6 +59,7 @@ export class MessagesRepository {
     const ids = rows.map((r) => r.id);
     const placeholders = ids.map(() => '?').join(', ');
 
+    const cards = this.polls.cards(ids);
     const reactionsByMsg = new Map<string, ReactionRow[]>();
     const reactionRows = this.db
       .prepare(
@@ -98,9 +101,11 @@ export class MessagesRepository {
     }
 
     return rows.map((row) => {
+      const anonymous = row.sender_id === 'anonymous';
       const stat = threadStatsByParent.get(row.id);
       return {
         id: row.id,
+        poll: cards.get(row.id),
         roomId: row.room_id,
         type: row.type,
         text: row.text,
@@ -111,13 +116,13 @@ export class MessagesRepository {
         replyCount: stat ? stat.count : 0,
         lastReplyTime: stat ? formatTimeFromIso(stat.lastCreatedAt) : null,
         pinnedAt: row.pinned_at ?? null,
-        pinnedByName: row.pinned_by_name ?? null,
+        pinnedByName: anonymous ? null : (row.pinned_by_name ?? null),
         senderId: row.sender_id,
         senderName: row.sender_name,
-        senderAvatarColor: normalizeAvatarColor(row.sender_avatar_color),
+        senderAvatarColor: anonymous ? 'slate' : normalizeAvatarColor(row.sender_avatar_color),
         time: formatTimeFromIso(row.created_at),
         createdAt: row.created_at,
-        reactions: this.groupReactionsByEmoji(reactionsByMsg.get(row.id) ?? []),
+        reactions: this.groupReactionsByEmoji(reactionsByMsg.get(row.id) ?? [], anonymous),
       };
     });
   }
@@ -166,6 +171,36 @@ export class MessagesRepository {
     senderName: string;
     senderAvatarColor?: AvatarColor;
   }): ChatMessage {
+    const anonymous =
+      this.rooms.getRoomById(params.roomId)?.mode === 'anonymous' && params.type === 'chat';
+    if (anonymous) {
+      const senderId = params.senderId;
+      return this.insertAnonymous(params, senderId);
+    }
+    return this.insertMessage(params);
+  }
+
+  private insertAnonymous(
+    params: Parameters<MessagesRepository['appendMessage']>[0],
+    senderId: string
+  ) {
+    const message = this.insertMessage({
+      ...params,
+      senderId: 'anonymous',
+      senderName: '匿名',
+      senderAvatarColor: 'slate',
+    });
+    const author = this.db
+      .prepare(
+        `INSERT INTO anonymous_authors(message_id,user_id,login_id,display_name)
+      SELECT ?,id,login_id,display_name FROM users WHERE id=?`
+      )
+      .run(message.id, senderId);
+    if (!author.changes) throw Error('投稿者が見つかりません。');
+    return message;
+  }
+
+  private insertMessage(params: Parameters<MessagesRepository['appendMessage']>[0]): ChatMessage {
     const id = randomUUID();
     const createdAt = new Date().toISOString();
     const imageUrl = params.imageUrl ?? null;
@@ -346,7 +381,11 @@ export class MessagesRepository {
     if (pinned) {
       this.db
         .prepare('UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE id = ?')
-        .run(new Date().toISOString(), userId, messageId);
+        .run(
+          new Date().toISOString(),
+          this.rooms.getRoomById(existing.room_id)?.mode === 'anonymous' ? null : userId,
+          messageId
+        );
     } else {
       this.db
         .prepare('UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = ?')
@@ -394,6 +433,8 @@ export class MessagesRepository {
       return { ok: false, error: '自分のメッセージのみ編集できます。' };
     }
 
+    if (this.polls.cards([messageId]).has(messageId))
+      return { ok: false, error: '集計は編集できません。' };
     const trimmed = rawText.trim();
     if (!trimmed && !existing.image_url) {
       return { ok: false, error: 'メッセージを入力してください。' };
@@ -449,8 +490,15 @@ export class MessagesRepository {
     ) {
       return { ok: false, error: '対象のメッセージが見つかりません。' };
     }
-    if (existing.sender_id !== userId) {
-      return { ok: false, error: '自分のメッセージのみ削除できます。' };
+    const canModerate =
+      this.rooms.getRoomById(existing.room_id)?.mode === 'anonymous' &&
+      this.db
+        .prepare("SELECT 1 FROM users WHERE id=? AND role='admin' AND is_banned=0")
+        .get(userId);
+    if (!canModerate && this.polls.cards([messageId]).has(messageId))
+      return { ok: false, error: '集計は削除できません。' };
+    if (existing.sender_id !== userId && !canModerate) {
+      return { ok: false, error: 'この投稿は削除できません。' };
     }
 
     const deletedImageUrls: string[] = [];
@@ -481,7 +529,7 @@ export class MessagesRepository {
     };
   }
 
-  private groupReactionsByEmoji(rows: ReactionRow[]): MessageReaction[] {
+  private groupReactionsByEmoji(rows: ReactionRow[], anonymous = false): MessageReaction[] {
     const byEmoji = new Map<string, string[]>();
     for (const row of rows) {
       let list = byEmoji.get(row.emoji);
@@ -493,7 +541,7 @@ export class MessagesRepository {
     }
     return Array.from(byEmoji.entries()).map(([emoji, userIds]) => ({
       emoji,
-      userIds,
+      ...(anonymous ? { count: userIds.length, userIds: [] } : { userIds }),
     }));
   }
 
@@ -506,7 +554,10 @@ export class MessagesRepository {
          ORDER BY created_at ASC`
       )
       .all(messageId) as unknown as ReactionRow[];
-    return this.groupReactionsByEmoji(rows);
+    return this.groupReactionsByEmoji(
+      rows,
+      this.getMessageById(messageId)?.senderId === 'anonymous'
+    );
   }
 
   toggleMessageReaction(
@@ -606,7 +657,8 @@ export class MessagesRepository {
         `SELECT 1
          FROM messages m
          JOIN room_participants rp ON rp.room_id = m.room_id
-         WHERE m.image_url = ? AND rp.user_id = ?
+         JOIN rooms r ON r.id=m.room_id
+         WHERE m.image_url = ? AND rp.user_id = ? AND (r.mode<>'personal' OR r.created_by=rp.user_id)
          LIMIT 1`
       )
       .get(imageUrl, userId);

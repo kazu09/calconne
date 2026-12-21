@@ -14,7 +14,15 @@ const room = { roomId },
   target = { targetUserId };
 const memberIds = z.array(id).max(500);
 const text = z.string().max(2000);
+const reason = z.string().trim().min(1).max(500);
 const fields = {
+  'poll:create': {
+    roomId,
+    question: z.string().trim().min(1).max(200),
+    options: z.array(z.string().trim().min(1).max(80)).min(2).max(4),
+  },
+  'poll:vote': { roomId, messageId, option: z.number().int().min(0).max(3) },
+  'poll:close': { roomId, messageId },
   'session:init': { preferredRoomId: id.optional() },
   'user:update-profile': {
     displayName: id,
@@ -34,8 +42,8 @@ const fields = {
   'admin:set-role': { targetUserId, role: z.enum(['admin', 'user']) },
   'admin:set-banned': { targetUserId, isBanned: flag },
   'admin:reset-totp': target,
-  'admin:reset-password': target,
-  'admin:create-user': { loginId: id, displayName: id },
+  'admin:reset-password': { targetUserId, reason },
+  'admin:create-user': { loginId: id, displayName: id, reason },
   'friend:request': { targetLoginId: id },
   'friend:accept': { requestId: id },
   'friend:reject': { requestId: id },
@@ -43,7 +51,11 @@ const fields = {
   'room:join': room,
   'room:delete': room,
   'room:leave': room,
-  'room:create': { name: id, memberIds: memberIds.optional() },
+  'room:create': {
+    mode: z.enum(['standard', 'anonymous', 'personal']).optional(),
+    name: id,
+    memberIds: memberIds.optional(),
+  },
   'room:rename': { roomId, name: id },
   'room:invite': { roomId, targetUserId },
   'room:remove-member': { roomId, targetUserId },
@@ -58,7 +70,9 @@ const fields = {
   'announcement:toggle': { announcementId, isActive: flag },
   'announcement:delete': { announcementId },
   'dm:open': target,
+  'message:report': { messageId, reason: z.string().trim().min(1).max(500) },
   'message:send': {
+    roomId: roomId.optional(),
     text: text.optional(),
     imageUrl: id.optional(),
     parentMessageId: id.optional(),
@@ -89,7 +103,10 @@ export function onEvent<K extends keyof ClientToServerEvents>(
     const reject = (error: string) => ack?.({ ok: false, error });
     try {
       const key = socket.data.user.id;
-      if (!events.consume(key) || (event === 'message:send' && !sends.consume(key)))
+      if (
+        !events.consume(key) ||
+        (['message:send', 'poll:create', 'poll:close'].includes(event) && !sends.consume(key))
+      )
         return reject('操作が集中しています。少し待ってください。');
       if (args.length !== (schema ? 1 : 0)) return reject('引数が不正です。');
       const parsed = schema?.safeParse(args[0]);

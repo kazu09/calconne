@@ -10,9 +10,7 @@
       <div class="modal-header-row">
         <div>
           <h2 class="modal-title">管理者パネル</h2>
-          <p class="modal-subtitle">
-            お知らせ配信・ユーザー管理・企業向け登録制限を管理します
-          </p>
+          <p class="modal-subtitle">お知らせ配信・ユーザー管理・企業向け登録制限を管理します</p>
         </div>
         <button type="button" class="close-btn" aria-label="閉じる" @click="emit('close')">
           ×
@@ -44,10 +42,23 @@
         >
           登録・企業設定
         </button>
+        <button
+          type="button"
+          class="admin-tab"
+          :class="{ active: activeTab === 'moderation' }"
+          @click="activeTab = 'moderation'"
+        >
+          通報・監査
+        </button>
       </div>
 
+      <ModerationPanel
+        v-if="activeTab === 'moderation'"
+        :token="token"
+        :on-delete-message="onDeleteMessage"
+      />
       <!-- タブ1: お知らせ配信 -->
-      <template v-if="activeTab === 'announcements'">
+      <template v-else-if="activeTab === 'announcements'">
         <form class="create-form" @submit.prevent="submitAnnouncement">
           <div class="field-group">
             <span class="field-label">種別</span>
@@ -134,11 +145,7 @@
                 >
                   {{ item.isActive ? 'バナーを非表示' : 'バナーを再表示' }}
                 </button>
-                <button
-                  type="button"
-                  class="mini-danger-btn"
-                  @click="handleDelete(item.id)"
-                >
+                <button type="button" class="mini-danger-btn" @click="handleDelete(item.id)">
                   削除
                 </button>
               </div>
@@ -176,7 +183,9 @@
         <div v-if="issuedTempCredential" class="temp-pw-card" role="status">
           <div class="temp-pw-header">
             <strong>
-              {{ issuedTempCredential.title }}（{{ issuedTempCredential.displayName }} / @{{ issuedTempCredential.loginId }}）
+              {{ issuedTempCredential.title }}（{{ issuedTempCredential.displayName }} / @{{
+                issuedTempCredential.loginId
+              }}）
             </strong>
             <button
               type="button"
@@ -209,16 +218,14 @@
           <button
             type="button"
             class="mini-primary-action-btn"
-            @click="isCreatingUser = !isCreatingUser"
+            @click="
+              createReason = '';
+              isCreatingUser = !isCreatingUser;
+            "
           >
             {{ isCreatingUser ? '閉じる' : '+ ユーザー作成' }}
           </button>
-          <button
-            type="button"
-            class="mini-btn"
-            :disabled="loadingUsers"
-            @click="loadUsers"
-          >
+          <button type="button" class="mini-btn" :disabled="loadingUsers" @click="loadUsers">
             {{ loadingUsers ? '読込中...' : '更新' }}
           </button>
         </div>
@@ -244,11 +251,27 @@
               placeholder="表示名（例: 山田 太郎）"
             />
           </div>
+          <label class="d-block mt-2 small"
+            >仮パスワードの発行理由（必須）
+            <textarea
+              v-model.trim="createReason"
+              required
+              maxlength="500"
+              rows="2"
+              class="form-control admin-input"
+              placeholder="監査ログに記録されます。パスワードは入力しないでください。"
+            ></textarea>
+          </label>
           <div class="form-footer mt-2">
             <button
               type="submit"
               class="primary-action-btn"
-              :disabled="creatingUser || !newUserLoginId.trim() || !newUserDisplayName.trim()"
+              :disabled="
+                !createReason ||
+                creatingUser ||
+                !newUserLoginId.trim() ||
+                !newUserDisplayName.trim()
+              "
             >
               {{ creatingUser ? '発行中...' : '仮パスワード付きで作成' }}
             </button>
@@ -266,7 +289,12 @@
           一致するユーザーが見つかりません
         </p>
         <ul v-else class="list-unstyled mb-0 users-list">
-          <li v-for="u in filteredUsers" :key="u.id" class="user-card" :class="{ banned: u.isBanned }">
+          <li
+            v-for="u in filteredUsers"
+            :key="u.id"
+            class="user-card"
+            :class="{ banned: u.isBanned }"
+          >
             <div class="user-card-main">
               <span class="user-avatar-wrap">
                 <span class="user-avatar" :style="getAvatarStyle(u.avatarColor)">
@@ -300,13 +328,16 @@
                 class="mini-btn"
                 :disabled="busyUserId === u.id || u.isBanned"
                 title="パスワード忘れ時に仮パスワードを発行"
-                @click="confirmResetPwUserId = u.id"
+                @click="
+                  resetReason = '';
+                  confirmResetPwUserId = u.id;
+                "
               >
                 仮PW発行
               </button>
 
               <button
-                v-if="u.totpEnabled"
+                v-if="u.totpEnabled && u.role !== 'admin'"
                 type="button"
                 class="mini-btn"
                 :disabled="busyUserId === u.id"
@@ -330,7 +361,11 @@
                 type="button"
                 class="mini-danger-btn"
                 :disabled="busyUserId === u.id || u.role === 'admin'"
-                :title="u.role === 'admin' ? '先に一般ユーザーへ戻してください' : 'アカウントを利用停止にする'"
+                :title="
+                  u.role === 'admin'
+                    ? '先に一般ユーザーへ戻してください'
+                    : 'アカウントを利用停止にする'
+                "
                 @click="confirmBanUserId = u.id"
               >
                 利用停止
@@ -348,30 +383,39 @@
 
             <div v-if="confirmResetPwUserId === u.id" class="ban-confirm">
               <span class="ban-confirm-text">
-                {{ u.displayName }} (@{{ u.loginId }}) の仮パスワードを発行しますか？（既存ログインは切断され、次回ログイン時にパスワード変更が必要になります）
+                {{ u.displayName }} (@{{ u.loginId }})
+                の仮パスワードを発行しますか？（既存ログインは切断され、次回ログイン時にパスワード変更が必要になります）
               </span>
+              <label class="d-block mt-2 small"
+                >仮パスワードの発行理由（必須）
+                <textarea
+                  v-model.trim="resetReason"
+                  required
+                  maxlength="500"
+                  rows="2"
+                  class="form-control admin-input"
+                  placeholder="監査ログに記録されます。パスワードは入力しないでください。"
+                ></textarea>
+              </label>
               <div class="ban-confirm-actions">
                 <button
                   type="button"
                   class="mini-danger-btn"
-                  :disabled="busyUserId === u.id"
+                  :disabled="!resetReason || busyUserId === u.id"
                   @click="handleResetPassword(u.id)"
                 >
                   仮パスワードを発行
                 </button>
-                <button
-                  type="button"
-                  class="mini-btn"
-                  @click="confirmResetPwUserId = null"
-                >
+                <button type="button" class="mini-btn" @click="confirmResetPwUserId = null">
                   中止
                 </button>
               </div>
             </div>
 
-            <div v-if="confirmResetTotpUserId === u.id" class="ban-confirm">
+            <div v-if="confirmResetTotpUserId === u.id && u.role !== 'admin'" class="ban-confirm">
               <span class="ban-confirm-text">
-                {{ u.displayName }} (@{{ u.loginId }}) の二要素認証（Authenticator）を解除しますか？（パスワードのみでログインできるようになります）
+                {{ u.displayName }} (@{{ u.loginId }})
+                の二要素認証（Authenticator）を解除しますか？（パスワードのみでログインできるようになります）
               </span>
               <div class="ban-confirm-actions">
                 <button
@@ -382,11 +426,7 @@
                 >
                   2FA解除を実行
                 </button>
-                <button
-                  type="button"
-                  class="mini-btn"
-                  @click="confirmResetTotpUserId = null"
-                >
+                <button type="button" class="mini-btn" @click="confirmResetTotpUserId = null">
                   中止
                 </button>
               </div>
@@ -394,7 +434,8 @@
 
             <div v-if="confirmBanUserId === u.id" class="ban-confirm">
               <span class="ban-confirm-text">
-                {{ u.displayName }} (@{{ u.loginId }}) を利用停止にしますか？（即時ログアウトされます）
+                {{ u.displayName }} (@{{ u.loginId }})
+                を利用停止にしますか？（即時ログアウトされます）
               </span>
               <div class="ban-confirm-actions">
                 <button
@@ -405,11 +446,7 @@
                 >
                   利用停止を実行
                 </button>
-                <button
-                  type="button"
-                  class="mini-btn"
-                  @click="confirmBanUserId = null"
-                >
+                <button type="button" class="mini-btn" @click="confirmBanUserId = null">
                   中止
                 </button>
               </div>
@@ -453,10 +490,7 @@
           <div class="policy-card">
             <div class="policy-card-header">
               <h3 class="history-title mb-0">企業・組織の登録招待コード</h3>
-              <span
-                class="state-badge"
-                :class="{ active: policy.registrationMode === 'invite' }"
-              >
+              <span class="state-badge" :class="{ active: policy.registrationMode === 'invite' }">
                 {{ policy.registrationMode === 'invite' ? '有効中' : '待機中（招待制で有効）' }}
               </span>
             </div>
@@ -501,7 +535,10 @@ import type {
 } from '@/types/chat';
 import { getAvatarStyle } from '@/utils/avatarColors';
 
+import ModerationPanel from '../audit/ModerationPanel.vue';
 const props = defineProps<{
+  token: string;
+  onDeleteMessage: (id: string) => Promise<{ ok: boolean; error?: string }>;
   currentUserId: string;
   announcements: AnnouncementItem[];
   onCreateAnnouncement: (payload: {
@@ -526,8 +563,9 @@ const props = defineProps<{
   onResetUserTotp: (
     targetUserId: string
   ) => Promise<{ ok: boolean; error?: string; users?: AdminUserItem[] }>;
-  onResetUserPassword: (targetUserId: string) => Promise<AdminTempPasswordResponse>;
+  onResetUserPassword: (targetUserId: string, reason: string) => Promise<AdminTempPasswordResponse>;
   onCreateUser: (payload: {
+    reason: string;
     loginId: string;
     displayName: string;
   }) => Promise<AdminTempPasswordResponse>;
@@ -546,7 +584,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const activeTab = ref<'announcements' | 'users' | 'policy'>('announcements');
+const activeTab = ref<'announcements' | 'users' | 'policy' | 'moderation'>('announcements');
 
 const severity = ref<AnnouncementSeverity>('maintenance');
 const title = ref('');
@@ -566,6 +604,8 @@ const userFeedback = ref('');
 const userFeedbackType = ref<'success' | 'error'>('success');
 
 const isCreatingUser = ref(false);
+const createReason = ref('');
+const resetReason = ref('');
 const newUserLoginId = ref('');
 const newUserDisplayName = ref('');
 const creatingUser = ref(false);
@@ -610,7 +650,8 @@ const registrationModeOptions: Array<{
   {
     id: 'closed',
     label: '管理者発行のみ（新規登録を完全停止）',
-    description: '新規登録画面を閉じ、「ユーザー管理 → + ユーザー作成」からのみアカウントを発行します。',
+    description:
+      '新規登録画面を閉じ、「ユーザー管理 → + ユーザー作成」からのみアカウントを発行します。',
   },
 ];
 
@@ -772,6 +813,7 @@ async function submitCreateUser(): Promise<void> {
   creatingUser.value = true;
   try {
     const res = await props.onCreateUser({
+      reason: createReason.value,
       loginId: newUserLoginId.value,
       displayName: newUserDisplayName.value,
     });
@@ -790,6 +832,7 @@ async function submitCreateUser(): Promise<void> {
       temporaryPassword: res.temporaryPassword,
     };
     copiedTempPw.value = false;
+    createReason.value = '';
     newUserLoginId.value = '';
     newUserDisplayName.value = '';
     isCreatingUser.value = false;
@@ -803,7 +846,7 @@ async function handleResetPassword(targetUserId: string): Promise<void> {
   confirmResetPwUserId.value = null;
   busyUserId.value = targetUserId;
   try {
-    const res = await props.onResetUserPassword(targetUserId);
+    const res = await props.onResetUserPassword(targetUserId, resetReason.value);
     if (!res.ok || !res.temporaryPassword || !res.loginId || !res.displayName) {
       userFeedbackType.value = 'error';
       userFeedback.value = res.error ?? '仮パスワードの発行に失敗しました。';
@@ -1030,7 +1073,10 @@ onBeforeUnmount(() => {
 
 .admin-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  @media (max-width: 600px) {
+    grid-template-columns: repeat(2, 1fr);
+  }
   gap: 0.32rem;
   padding: 0.28rem;
   border-radius: 14px;

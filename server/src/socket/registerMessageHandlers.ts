@@ -24,11 +24,19 @@ export function registerMessageHandlers(socket: ChatSocket, ctx: SocketContext):
     callback?.({ ok: true });
   });
 
+  onEvent(socket, 'message:report', (payload, callback) => {
+    const ok = db.transaction(() =>
+      db.audit.report(payload.messageId, socket.data.user.id, payload.reason)
+    );
+    callback(ok ? { ok: true } : { ok: false, error: '通報済みか、対象の投稿を参照できません。' });
+  });
+
   onEvent(socket, 'typing:update', (payload) => {
     const entry = presence.getSocket(socket.id);
     if (!entry || !entry.roomId || payload?.roomId !== entry.roomId) {
       return;
     }
+    if (db.rooms.getRoomById(entry.roomId)?.mode !== 'standard') return;
     const parentMessageId =
       typeof payload?.parentMessageId === 'string' && payload.parentMessageId.trim()
         ? payload.parentMessageId.trim()
@@ -94,25 +102,13 @@ export function registerMessageHandlers(socket: ChatSocket, ctx: SocketContext):
     }
 
     const room = db.rooms.getRoomById(entry.roomId);
-    if (!room || !db.rooms.canAccessRoom(entry.roomId, entry.user.id)) {
+    if (
+      !room ||
+      (payload.roomId !== undefined && payload.roomId !== room.id) ||
+      !db.rooms.canPost(entry.roomId, entry.user.id)
+    ) {
       callback?.({ ok: false, error: 'このルームへの送信権限がありません。' });
       return;
-    }
-
-    if (room.type === 'dm') {
-      const participants = db.rooms.getRoomParticipantIds(room.id);
-      const peerId = participants.find((id) => id !== entry.user.id);
-      if (
-        !peerId ||
-        db.users.isBlockedEitherWay(entry.user.id, peerId) ||
-        !db.friends.areFriends(entry.user.id, peerId)
-      ) {
-        callback?.({
-          ok: false,
-          error: 'フレンド解除またはブロック中のためメッセージを送信できません。',
-        });
-        return;
-      }
     }
 
     const rawParentId =
@@ -136,6 +132,10 @@ export function registerMessageHandlers(socket: ChatSocket, ctx: SocketContext):
     const rawImageUrl = typeof payload?.imageUrl === 'string' ? payload.imageUrl.trim() : '';
     let imageUrl: string | null = null;
     if (rawImageUrl) {
+      if (room.mode === 'anonymous') {
+        callback?.({ ok: false, error: '匿名チャンネルでは画像を添付できません。' });
+        return;
+      }
       if (!isValidLocalUploadUrl(rawImageUrl) || !canAttach(rawImageUrl, entry.user.id)) {
         callback?.({ ok: false, error: '不正な画像URLです。' });
         return;
@@ -157,16 +157,18 @@ export function registerMessageHandlers(socket: ChatSocket, ctx: SocketContext):
 
     typing.clearScope(entry.roomId, entry.user.id, parentMessageId);
 
-    const message = db.messages.appendMessage({
-      roomId: entry.roomId,
-      type: 'chat',
-      text: trimmed,
-      imageUrl,
-      parentMessageId,
-      senderId: entry.user.id,
-      senderName: entry.user.displayName,
-      senderAvatarColor: entry.user.avatarColor,
-    });
+    const message = db.transaction(() =>
+      db.messages.appendMessage({
+        roomId: room.id,
+        type: 'chat',
+        text: trimmed,
+        imageUrl,
+        parentMessageId,
+        senderId: entry.user.id,
+        senderName: entry.user.displayName,
+        senderAvatarColor: entry.user.avatarColor,
+      })
+    );
 
     if (imageUrl) finishUpload(imageUrl);
     io.to(entry.roomId).emit('message:new', message);
@@ -181,21 +183,12 @@ export function registerMessageHandlers(socket: ChatSocket, ctx: SocketContext):
       });
     }
 
-    const roomParticipants = db.rooms.getRoomParticipants(entry.roomId);
-    for (const participant of roomParticipants) {
-      if (
-        participant.id === entry.user.id ||
-        presence.isUserViewingRoom(participant.id, entry.roomId)
-      ) {
-        db.rooms.markRoomRead(participant.id, entry.roomId, message.createdAt);
-      }
-      if (room.type === 'group') {
-        ctx.emitRoomsUpdatedForUser(participant.id);
-      } else {
-        ctx.emitDmsUpdatedForUser(participant.id);
-      }
+    ctx.refreshAfterPost(message, entry.user.id);
+    if (room.mode !== 'standard') {
+      callback?.({ ok: true });
+      return;
     }
-
+    const roomParticipants = db.rooms.getRoomParticipants(room.id);
     const mentionedHandles = extractMentionHandles(trimmed);
     const mentionTargets = resolveMentions(
       mentionedHandles,
@@ -361,7 +354,7 @@ export function registerMessageHandlers(socket: ChatSocket, ctx: SocketContext):
       reactions: result.reactions,
     });
 
-    if (result.added) {
+    if (result.added && db.rooms.getRoomById(result.roomId)?.mode === 'standard') {
       const targetMsg = db.messages.getMessageById(result.messageId);
       if (targetMsg && targetMsg.senderId !== entry.user.id) {
         const room = db.rooms.getRoomById(result.roomId);

@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { io } from 'socket.io-client';
+import { generateTotpCodeForStep, getCurrentTotpStep } from '../src/lib/totp';
+import { startApp } from './fixture';
 import { ChatDatabase } from '../src/db';
 import { SlidingWindowRateLimiter } from '../src/lib/rateLimit';
 import { hashPasswordAsync, verifyPassword } from '../src/lib/auth';
@@ -40,65 +41,7 @@ test('既存ユーザーを自動昇格しない。書き込み失敗時はロ�
 });
 
 test('本番ビルドで初回設定・ルーム権限・セッション失効を検証', { timeout: 20000 }, async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'calconne-test-'));
-  const proc = spawn(process.execPath, ['dist/server/src/index.js'], {
-    env: {
-      ...process.env,
-      HOST: '127.0.0.1',
-      PORT: '0',
-      CALCONNE_HOME: home,
-      CALCONNE_CONFIG: join(process.cwd(), 'config.json'),
-      CLIENT_ORIGIN: 'http://localhost:5173',
-      INITIAL_ADMIN_PASSWORD: '',
-      REGISTRATION_MODE: 'closed',
-    },
-  });
-  t.after(async () => {
-    if (proc.exitCode === null) {
-      const exit = once(proc, 'exit');
-      proc.kill();
-      await exit;
-    }
-    rmSync(home, { recursive: true, force: true });
-  });
-  proc.stderr.pipe(process.stderr);
-  let output = '';
-  for await (const chunk of proc.stdout.iterator({ destroyOnReturn: false })) {
-    output += chunk;
-    if (/ポート \d+/.test(output)) break;
-  }
-  proc.stdout.resume();
-  const port = output.match(/ポート (\d+)/)?.[1];
-  assert.ok(port, output);
-  const url = 'http://127.0.0.1:' + port;
-  const sql = new DatabaseSync(join(home, 'data/calconne.db'));
-  t.after(() => sql.close());
-  const password = readFileSync(join(home, 'data/initial-admin.txt'), 'utf8').trim();
-  const post = async (path: string, body: object, headers = {}) =>
-    fetch(url + '/api/auth/' + path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify(body),
-    });
-  const login = async (password: string, loginId = 'admin') => {
-    const res = await post('login', { loginId, password });
-    assert.equal(res.status, 200);
-    const cookie = res.headers.get('set-cookie')!;
-    assert.match(cookie, /HttpOnly/i);
-    const data = await res.json();
-    const headers = { Cookie: cookie.split(';')[0], Authorization: 'Bearer ' + data.token };
-    const socket = io(url, {
-      auth: { token: data.token },
-      extraHeaders: headers,
-      transports: ['websocket'],
-      reconnection: false,
-      autoConnect: false,
-    });
-    t.after(() => {
-      socket.disconnect();
-    });
-    return { headers, user: data.user, socket };
-  };
+  const { url, post, login, sql, password, enroll } = await startApp(t);
   assert.equal(
     (await post('register', { loginId: 'guest', displayName: 'ゲスト', password })).status,
     400
@@ -133,7 +76,21 @@ test('本番ビルドで初回設定・ルーム権限・セッション失効�
       .status,
     200
   );
-  const active = await login(newPassword);
+  assert.equal((await upload(admin.headers)).status, 403);
+  const pending = await login(newPassword);
+  const blocked = once(pending.socket, 'connect_error');
+  pending.socket.connect();
+  await blocked;
+  const key = await enroll(admin.headers);
+  assert.equal((await fetch(url + '/api/auth/me', { headers: pending.headers })).status, 401);
+  const challenge = await post('login', { loginId: 'admin', password: newPassword });
+  assert.ok((await challenge.json()).requiresTotp);
+  assert.equal(challenge.headers.get('set-cookie'), null);
+  const active = await login(
+    newPassword,
+    'admin',
+    generateTotpCodeForStep(key, getCurrentTotpStep() + 1)
+  );
   const socket = active.socket;
   const connected = once(socket, 'connect');
   socket.connect();
@@ -142,7 +99,11 @@ test('本番ビルドで初回設定・ルーム権限・セッション失効�
     socket.timeout(2000).emitWithAck(name, ...args);
   assert.ok((await call('session:init', {})).ok);
   assert.equal((await call('message:send', { text: 42 })).ok, false);
-  const created = await call('admin:create-user', { loginId: 'pending', displayName: '招待' });
+  const created = await call('admin:create-user', {
+    loginId: 'pending',
+    displayName: '招待',
+    reason: '新規招待',
+  });
   assert.ok(created.ok);
   assert.ok(created.temporaryPassword);
   const room = await call('room:create', { name: '非公開' });
@@ -257,7 +218,44 @@ test('停止中のバックアップを空の保存先に復元し、旧セッ�
   const check = new DatabaseSync(restoredPath);
   assert.equal(check.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok');
   assert.equal(check.prepare('SELECT COUNT(*) AS count FROM sessions').get()?.count, 1);
-  check.exec('DELETE FROM sessions');
+  check.exec(
+    'DELETE FROM sessions; UPDATE audit_account SET session_hash=NULL,session_until=NULL,recovery_hash=NULL,recovery_until=NULL,attempts=0'
+  );
   check.close();
   assert.equal(readFileSync(join(restore, 'uploads', 'fixture'), 'utf8'), 'data');
+});
+
+test('旧DBに通常ルームと履歴を残し、監査アカウントの初期設定を一度だけ行う', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'calconne-upgrade-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, 'db');
+  const old = new ChatDatabase(path);
+  old.auth.initRegistrationPolicy({ registrationMode: 'open' });
+  const user = old.auth.registerUser('legacy', await hashPasswordAsync('test-password'), '既存');
+  assert.ok(user.ok);
+  const room = old.rooms.createPrivateGroupRoom({ rawName: '既存', createdByUserId: user.user.id });
+  assert.ok(room.ok);
+  const message = old.messages.appendMessage({
+    roomId: room.room.id,
+    type: 'chat',
+    text: '旧投稿',
+    senderId: user.user.id,
+    senderName: '既存',
+  });
+  old.close();
+  const sql = new DatabaseSync(path);
+  sql.exec(
+    'ALTER TABLE rooms DROP COLUMN mode; DROP TABLE poll_results; DROP TABLE poll_voters; DROP TABLE polls; DROP TABLE audit_account; DROP TABLE anonymous_reports; DROP TABLE anonymous_authors; DROP TABLE reported_authors; DROP TABLE audit_log;'
+  );
+  sql.close();
+  const upgraded = new ChatDatabase(path);
+  const file = join(root, 'initial-auditor.json');
+  assert.ok(upgraded.audit.bootstrap(file));
+  upgraded.close();
+  const reopened = new ChatDatabase(path);
+  assert.equal(reopened.audit.bootstrap(file), false);
+  assert.equal(reopened.rooms.getRoomById(room.room.id)?.mode, 'standard');
+  assert.equal(reopened.messages.getRoomMessages(room.room.id)[0].id, message.id);
+  assert.equal(reopened.users.getUserById(user.user.id)?.role, 'user');
+  reopened.close();
 });

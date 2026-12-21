@@ -22,8 +22,11 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
       roomId: targetRoomId,
       messages: db.messages.getRoomMessages(targetRoomId),
       pinnedMessages: db.messages.getPinnedMessages(targetRoomId),
-      members: presence.getRoomMembers(targetRoomId),
-      participants: db.rooms.getRoomParticipants(targetRoomId),
+      members:
+        db.rooms.getRoomById(targetRoomId)?.mode === 'standard'
+          ? presence.getRoomMembers(targetRoomId)
+          : [],
+      participants: ctx.visibleParticipants(targetRoomId, socket.data.user.id),
       mentionGroups: db.rooms.listMentionGroupsForRoom(targetRoomId),
     });
   });
@@ -37,6 +40,7 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
 
     const result = db.transaction(() =>
       db.rooms.createPrivateGroupRoom({
+        mode: payload.mode,
         rawName: payload?.name ?? '',
         createdByUserId: entry.user.id,
         memberIds: Array.isArray(payload?.memberIds) ? payload.memberIds : [],
@@ -48,7 +52,7 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
     }
 
     for (const invitedUserId of result.invitedUserIds) {
-      if (invitedUserId !== entry.user.id) {
+      if (invitedUserId !== entry.user.id && result.room.mode === 'standard') {
         db.notifications.addActivity({
           userId: invitedUserId,
           kind: 'room_invite',
@@ -69,6 +73,7 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
         id: result.room.id,
         name: result.room.name,
         type: 'group',
+        mode: result.room.mode,
         memberCount: 0,
         unreadCount: 0,
         isDefault: false,
@@ -96,28 +101,29 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
       return;
     }
 
-    const inviteMsg = db.messages.appendMessage({
-      roomId: payload.roomId,
-      type: 'system',
-      text: `${result.targetUser.displayName} さんがルームに招待されました`,
-      senderId: 'system',
-      senderName: 'system',
-    });
-    io.to(payload.roomId).emit('message:new', inviteMsg);
-    io.to(payload.roomId).emit('room:participants', db.rooms.getRoomParticipants(payload.roomId));
+    if (db.rooms.getRoomById(payload.roomId)?.mode === 'standard') {
+      const inviteMsg = db.messages.appendMessage({
+        roomId: payload.roomId,
+        type: 'system',
+        text: `${result.targetUser.displayName} さんがルームに招待されました`,
+        senderId: 'system',
+        senderName: 'system',
+      });
+      io.to(payload.roomId).emit('message:new', inviteMsg);
+
+      db.notifications.addActivity({
+        userId: result.targetUser.id,
+        kind: 'room_invite',
+        actorName: entry.user.displayName,
+        actorLoginId: entry.user.loginId,
+        roomId: payload.roomId,
+        roomName: result.roomName,
+        summary: `${entry.user.displayName} さんがルーム「${result.roomName}」に招待しました`,
+      });
+      ctx.emitActivitiesUpdatedForUser(result.targetUser.id);
+    }
+    ctx.emitParticipants(payload.roomId);
     ctx.emitRoomsUpdatedForRoom(payload.roomId);
-
-    db.notifications.addActivity({
-      userId: result.targetUser.id,
-      kind: 'room_invite',
-      actorName: entry.user.displayName,
-      actorLoginId: entry.user.loginId,
-      roomId: payload.roomId,
-      roomName: result.roomName,
-      summary: `${entry.user.displayName} さんがルーム「${result.roomName}」に招待しました`,
-    });
-    ctx.emitActivitiesUpdatedForUser(result.targetUser.id);
-
     callback({ ok: true });
   });
 
@@ -136,14 +142,16 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
     }
 
     if (result.oldName !== result.name) {
-      const sysMsg = db.messages.appendMessage({
-        roomId: targetRoomId,
-        type: 'system',
-        text: `${entry.user.displayName} さんがルーム名を「${result.name}」に変更しました`,
-        senderId: 'system',
-        senderName: 'system',
-      });
-      io.to(targetRoomId).emit('message:new', sysMsg);
+      if (db.rooms.getRoomById(targetRoomId)?.mode === 'standard') {
+        const sysMsg = db.messages.appendMessage({
+          roomId: targetRoomId,
+          type: 'system',
+          text: `${entry.user.displayName} さんがルーム名を「${result.name}」に変更しました`,
+          senderId: 'system',
+          senderName: 'system',
+        });
+        io.to(targetRoomId).emit('message:new', sysMsg);
+      }
       ctx.emitRoomsUpdatedForRoom(targetRoomId);
     }
 
@@ -180,16 +188,18 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
       }
     }
 
-    const sysMsg = db.messages.appendMessage({
-      roomId: targetRoomId,
-      type: 'system',
-      text: `${result.targetUser.displayName} さんがルームから除外されました`,
-      senderId: 'system',
-      senderName: 'system',
-    });
-    io.to(targetRoomId).emit('message:new', sysMsg);
-    io.to(targetRoomId).emit('room:members', presence.getRoomMembers(targetRoomId));
-    io.to(targetRoomId).emit('room:participants', db.rooms.getRoomParticipants(targetRoomId));
+    if (db.rooms.getRoomById(targetRoomId)?.mode === 'standard') {
+      const sysMsg = db.messages.appendMessage({
+        roomId: targetRoomId,
+        type: 'system',
+        text: `${result.targetUser.displayName} さんがルームから除外されました`,
+        senderId: 'system',
+        senderName: 'system',
+      });
+      io.to(targetRoomId).emit('message:new', sysMsg);
+      io.to(targetRoomId).emit('room:members', presence.getRoomMembers(targetRoomId));
+    }
+    ctx.emitParticipants(targetRoomId);
     io.to(targetRoomId).emit(
       'room:mention-groups',
       db.rooms.listMentionGroupsForRoom(targetRoomId)
@@ -225,16 +235,18 @@ export function registerRoomHandlers(socket: ChatSocket, ctx: SocketContext): vo
       }
     }
 
-    const leaveMsg = db.messages.appendMessage({
-      roomId: targetRoomId,
-      type: 'system',
-      text: `${entry.user.displayName} さんがルームから退出しました`,
-      senderId: 'system',
-      senderName: 'system',
-    });
-    io.to(targetRoomId).emit('message:new', leaveMsg);
-    io.to(targetRoomId).emit('room:members', presence.getRoomMembers(targetRoomId));
-    io.to(targetRoomId).emit('room:participants', db.rooms.getRoomParticipants(targetRoomId));
+    if (db.rooms.getRoomById(targetRoomId)?.mode === 'standard') {
+      const leaveMsg = db.messages.appendMessage({
+        roomId: targetRoomId,
+        type: 'system',
+        text: `${entry.user.displayName} さんがルームから退出しました`,
+        senderId: 'system',
+        senderName: 'system',
+      });
+      io.to(targetRoomId).emit('message:new', leaveMsg);
+      io.to(targetRoomId).emit('room:members', presence.getRoomMembers(targetRoomId));
+    }
+    ctx.emitParticipants(targetRoomId);
     io.to(targetRoomId).emit(
       'room:mention-groups',
       db.rooms.listMentionGroupsForRoom(targetRoomId)

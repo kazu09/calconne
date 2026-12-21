@@ -55,17 +55,10 @@
           {{ unreadActivityCount > 99 ? '99+' : unreadActivityCount }}
         </span>
       </button>
-      <button
-        type="button"
-        class="header-action-btn"
-        title="設定"
-        @click="emit('open-settings')"
-      >
+      <button type="button" class="header-action-btn" title="設定" @click="emit('open-settings')">
         設定
       </button>
-      <button type="button" class="header-action-btn" @click="emit('logout')">
-        ログアウト
-      </button>
+      <button type="button" class="header-action-btn" @click="emit('logout')">ログアウト</button>
     </div>
   </header>
 </template>
@@ -229,7 +222,9 @@ const avatarStyle = computed(() => getAvatarStyle(props.avatarColor));
   padding: 0.32rem 0.75rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: opacity 0.15s ease, transform 0.12s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.12s ease;
 }
 
 .header-action-btn:hover {
@@ -254,5 +249,26 @@ const avatarStyle = computed(() => getAvatarStyle(props.avatarColor));
   color: #ffffff;
   font-size: 0.68rem;
   font-weight: 800;
+}
+@media (max-width: 850px) {
+  .app-header {
+    padding: 0.35rem 0.5rem;
+    gap: 0.25rem;
+  }
+  .header-brand,
+  .user-pill,
+  .status-pill {
+    display: none;
+  }
+  .header-right {
+    flex: 1;
+    justify-content: space-between;
+    gap: 0.2rem;
+    flex-wrap: wrap;
+  }
+  .header-action-btn {
+    font-size: 0.75rem;
+    padding: 0.35rem;
+  }
 }
 </style>

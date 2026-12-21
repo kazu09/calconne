@@ -41,6 +41,7 @@ export function registerFriendHandlers(socket: ChatSocket, ctx: SocketContext): 
 
     for (const roomId of affectedRooms) {
       const room = db.rooms.getRoomById(roomId);
+      if (room?.mode !== 'standard') continue;
       if (room?.type === 'group' && result.oldName !== result.user.displayName) {
         const renameMsg = db.messages.appendMessage({
           roomId,
@@ -55,6 +56,7 @@ export function registerFriendHandlers(socket: ChatSocket, ctx: SocketContext): 
     }
 
     for (const roomId of userRoomIds) {
+      if (db.rooms.getRoomById(roomId)?.mode !== 'standard') continue;
       io.to(roomId).emit('room:participants', db.rooms.getRoomParticipants(roomId));
       io.to(roomId).emit('user:profile-updated', profileEvent);
     }

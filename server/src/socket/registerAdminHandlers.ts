@@ -1,7 +1,7 @@
 import { hashPasswordAsync } from '../lib/auth';
 import { createTemporaryPassword } from '../db/models';
 import { onEvent } from './validation';
-import type { AuthUser } from '../../../shared/types';
+import { requiresAdminTotp, type AuthUser } from '../../../shared/types';
 import { truncatePreview, userChannel, type ChatSocket, type SocketContext } from './context';
 
 export function registerAdminHandlers(socket: ChatSocket, ctx: SocketContext): void {
@@ -13,7 +13,12 @@ export function registerAdminHandlers(socket: ChatSocket, ctx: SocketContext): v
       return null;
     }
     const freshUser = db.auth.getUserBySessionId(socket.data.sessionId);
-    if (!freshUser || freshUser.role !== 'admin') {
+    if (
+      !freshUser ||
+      freshUser.role !== 'admin' ||
+      !freshUser.totpEnabled ||
+      freshUser.mustChangePassword
+    ) {
       return null;
     }
     return freshUser;
@@ -46,10 +51,14 @@ export function registerAdminHandlers(socket: ChatSocket, ctx: SocketContext): v
     }
 
     ctx.syncUpdatedUserToSockets(result.user);
-    io.to(userChannel(targetUserId)).emit(
-      'announcements:updated',
-      db.notifications.listAnnouncements(result.user.role === 'admin')
-    );
+    // 昇格を通知してから全端末のルーム購読を解除する。HTTPでの設定は継続できる。
+    if (requiresAdminTotp(result.user)) {
+      io.in(userChannel(targetUserId)).disconnectSockets(true);
+    } else
+      io.to(userChannel(targetUserId)).emit(
+        'announcements:updated',
+        db.notifications.listAnnouncements(result.user.role === 'admin')
+      );
 
     callback({
       ok: true,
@@ -124,9 +133,17 @@ export function registerAdminHandlers(socket: ChatSocket, ctx: SocketContext): v
     }
 
     const targetUserId = payload?.targetUserId ?? '';
-    const result = db.transaction(() =>
-      db.users.adminResetUserPassword(adminUser, targetUserId, temporary, hash)
-    );
+    const result = db.transaction(() => {
+      const reset = db.users.adminResetUserPassword(adminUser, targetUserId, temporary, hash);
+      if (reset.ok)
+        db.audit.recordPasswordIssue(
+          'reset',
+          adminUser,
+          { id: targetUserId, loginId: reset.loginId },
+          payload.reason
+        );
+      return reset;
+    });
     if (!result.ok) {
       callback({ ok: false, error: result.error });
       return;
@@ -158,13 +175,18 @@ export function registerAdminHandlers(socket: ChatSocket, ctx: SocketContext): v
       return;
     }
 
-    const result = db.users.adminCreateUser(
-      adminUser,
-      payload?.loginId ?? '',
-      payload.displayName,
-      temporary,
-      hash
-    );
+    const result = db.transaction(() => {
+      const created = db.users.adminCreateUser(
+        adminUser,
+        payload.loginId,
+        payload.displayName,
+        temporary,
+        hash
+      );
+      if (created.ok)
+        db.audit.recordPasswordIssue('create', adminUser, created.user, payload.reason);
+      return created;
+    });
     if (!result.ok) {
       callback({ ok: false, error: result.error });
       return;

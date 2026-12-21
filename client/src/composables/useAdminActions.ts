@@ -67,18 +67,22 @@ export function useAdminActions(
     });
   }
 
-  function handleResetUserPassword(targetUserId: string): Promise<AdminTempPasswordResponse> {
+  function handleResetUserPassword(
+    targetUserId: string,
+    reason: string
+  ): Promise<AdminTempPasswordResponse> {
     return new Promise((resolve) => {
       const socket = getSocket();
       if (!socket) {
         resolve({ ok: false, error: 'サーバーに接続されていません。' });
         return;
       }
-      socket.emit('admin:reset-password', { targetUserId }, (res) => resolve(res));
+      socket.emit('admin:reset-password', { targetUserId, reason }, (res) => resolve(res));
     });
   }
 
   function handleCreateAdminUser(payload: {
+    reason: string;
     loginId: string;
     displayName: string;
   }): Promise<AdminTempPasswordResponse> {

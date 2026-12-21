@@ -5,7 +5,12 @@
         <h3 class="thread-title">スレッド</h3>
         <span class="thread-count-pill">{{ replies.length }}件の返信</span>
       </div>
-      <button type="button" class="thread-close-btn" aria-label="スレッドを閉じる" @click="emit('close')">
+      <button
+        type="button"
+        class="thread-close-btn"
+        aria-label="スレッドを閉じる"
+        @click="emit('close')"
+      >
         ×
       </button>
     </div>
@@ -40,7 +45,9 @@
         </div>
 
         <div class="thread-divider">
-          <span>{{ replies.length > 0 ? `${replies.length}件の返信` : 'まだ返信はありません' }}</span>
+          <span>{{
+            replies.length > 0 ? `${replies.length}件の返信` : 'まだ返信はありません'
+          }}</span>
         </div>
 
         <!-- スレッド返信一覧 -->
@@ -69,7 +76,9 @@
             />
             <div v-if="editError" class="thread-inline-err">{{ editError }}</div>
             <div class="thread-edit-actions">
-              <button type="button" class="thread-mini-ghost" @click="cancelEdit">キャンセル</button>
+              <button type="button" class="thread-mini-ghost" @click="cancelEdit">
+                キャンセル
+              </button>
               <button
                 type="button"
                 class="thread-mini-primary"
@@ -120,8 +129,21 @@
                 </div>
               </div>
 
-              <template v-if="reply.senderId === currentUserId">
-                <button type="button" class="thread-action-btn" @click="startEdit(reply)">
+              <ReportButton
+                v-if="reply.senderId === 'anonymous'"
+                :message-id="reply.id"
+                :on-report="onReport"
+              />
+              <template
+                v-if="
+                  reply.senderId === currentUserId || (isAdmin && reply.senderId === 'anonymous')
+                "
+                ><button
+                  v-if="reply.senderId === currentUserId"
+                  type="button"
+                  class="thread-action-btn"
+                  @click="startEdit(reply)"
+                >
                   編集
                 </button>
                 <button
@@ -154,7 +176,7 @@
                 @click="emit('react', { messageId: reply.id, emoji: r.emoji })"
               >
                 <span>{{ r.emoji }}</span>
-                <span>{{ r.userIds.length }}</span>
+                <span>{{ r.count ?? r.userIds.length }}</span>
               </button>
             </div>
           </template>
@@ -164,14 +186,14 @@
 
     <!-- スレッド内入力中インジケーター -->
     <div v-if="threadTypingText" class="thread-typing-bar" aria-live="polite">
-      <span class="thread-typing-dots" aria-hidden="true">
-        <span /><span /><span />
-      </span>
+      <span class="thread-typing-dots" aria-hidden="true"> <span /><span /><span /> </span>
       <span>{{ threadTypingText }}</span>
     </div>
 
     <!-- スレッド返信入力欄（メインと同じ書式・色・引用・コード・メンション・画像対応） -->
     <MessageInputForm
+      :anonymous="anonymous"
+      :disable-mentions="disableMentions"
       v-if="parentMessage"
       compact
       submit-label="返信"
@@ -201,6 +223,7 @@
 </template>
 
 <script setup lang="ts">
+import ReportButton from './ReportButton.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type {
   ChatMessage,
@@ -222,6 +245,8 @@ const props = defineProps<{
   disabled: boolean;
   currentUserId: string;
   currentLoginId: string;
+  anonymous?: boolean;
+  disableMentions?: boolean;
   participants: RoomParticipantProfile[];
   mentionGroups: MentionGroup[];
   isDm: boolean;
@@ -233,6 +258,8 @@ const props = defineProps<{
     messageId: string;
     text: string;
   }) => Promise<{ ok: boolean; error?: string }>;
+  isAdmin: boolean;
+  onReport: (id: string, reason: string) => void;
   onDeleteMessage: (messageId: string) => Promise<{ ok: boolean; error?: string }>;
 }>();
 

@@ -1,6 +1,7 @@
 <template>
   <div class="auth-page">
     <div class="auth-card">
+      <a class="small d-block text-end" href="?audit">監査専用画面</a>
       <div class="auth-brand">
         <div class="brand-badge" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
@@ -61,7 +62,7 @@
           <h2 class="reset-title">パスワード再設定</h2>
           <p class="reset-desc">
             事前に Authenticator
-            アプリを登録している場合、6桁コードでパスワードを再設定できます。未登録の方は管理者へご連絡ください。
+            アプリを登録している場合、6桁コードでパスワードを再設定できます。認証アプリを登録していない場合は、管理者に仮パスワードの発行を依頼してください。
           </p>
         </div>
 
@@ -238,6 +239,19 @@
           />
         </div>
 
+        <div v-if="mode === 'register'" class="form-group">
+          <label for="registerConfirmPassword" class="form-label">パスワード（確認）</label>
+          <input
+            id="registerConfirmPassword"
+            v-model="registerConfirmPassword"
+            type="password"
+            autocomplete="new-password"
+            required
+            class="form-control auth-input"
+            placeholder="もう一度入力してください"
+          />
+        </div>
+
         <label class="remember-row">
           <input v-model="rememberMe" type="checkbox" class="form-check-input mt-0" />
           <span>ログイン状態を保持する（別タブでも共有）</span>
@@ -279,6 +293,7 @@ const mode = ref<'login' | 'register' | 'reset'>('login');
 const loginId = ref('');
 const displayName = ref('');
 const password = ref('');
+const registerConfirmPassword = ref('');
 const inviteCode = ref('');
 const totpCode = ref('');
 const awaitingTotp = ref(false);
@@ -292,6 +307,7 @@ const successMessage = ref('');
 
 function switchMode(nextMode: 'login' | 'register' | 'reset'): void {
   mode.value = nextMode;
+  registerConfirmPassword.value = '';
   awaitingTotp.value = false;
   totpCode.value = '';
   resetNewPassword.value = '';
@@ -334,6 +350,10 @@ async function handleSubmit(): Promise<void> {
       return;
     }
 
+    if (password.value !== registerConfirmPassword.value) {
+      errorMessage.value = 'パスワードが一致しません。';
+      return;
+    }
     const result = await registerAccount({
       rememberMe: rememberMe.value,
       loginId: loginId.value,

@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 
 import fs from 'node:fs';
-import { initialPasswordFile } from './paths';
+import { createAuditRouter } from './routes/auditRoutes';
+import { auditSetupFile, initialPasswordFile } from './paths';
 import cors from 'cors';
 import express from 'express';
 import http from 'node:http';
@@ -94,6 +95,11 @@ if (!db.users.countActiveAdmins()) {
   );
 }
 
+if (db.audit.bootstrap(auditSetupFile))
+  console.log(
+    '[監査] 初期設定情報を作成しました。監査担当者だけに渡してください。',
+    auditSetupFile
+  );
 function runImageCleanup(): void {
   const { expiredImageUrls } = db.messages.cleanupExpiredImages(config.imageRetentionDays);
   for (const url of expiredImageUrls) {
@@ -126,6 +132,7 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 app.use('/api/auth', createAuthRouter(socketContext, authLimiter));
+app.use('/api/audit', createAuditRouter(db));
 app.use('/api/uploads', createUploadRouter(db));
 
 if (process.env.CLIENT_DIST) app.use(express.static(process.env.CLIENT_DIST));

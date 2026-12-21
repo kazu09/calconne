@@ -352,6 +352,9 @@
             </form>
           </template>
 
+          <p v-else-if="user.role === 'admin'" class="privacy-desc">
+            管理者の二段階認証は必須のため解除できません。
+          </p>
           <!-- 有効時 -->
           <template v-else>
             <div v-if="!showDisableTotp" class="totp-btn-row">

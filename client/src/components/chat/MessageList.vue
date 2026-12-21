@@ -86,9 +86,20 @@
                 <div v-else-if="msg.imageExpired" class="message-image-expired">
                   🖼️ 画像の保存期間が終了しました
                 </div>
-                <div v-if="msg.text" class="message-content"><RichTextRenderer :nodes="getRichNodes(msg)" /></div>
+                <PollDisplay
+                  v-if="msg.poll"
+                  :card="msg.poll"
+                  :message-id="msg.id"
+                  :state="pollState"
+                  :actions="pollActions"
+                />
+                <div v-else-if="msg.text" class="message-content">
+                  <RichTextRenderer :nodes="getRichNodes(msg)" />
+                </div>
                 <div class="message-time mt-1">
-                  <span v-if="msg.pinnedAt" class="pinned-inline-tag" title="ピン留め済み">📌 ピン留め</span>
+                  <span v-if="msg.pinnedAt" class="pinned-inline-tag" title="ピン留め済み"
+                    >📌 ピン留め</span
+                  >
                   <span v-if="msg.editedAt" class="edited-label">(編集済み)</span>
                   <span>{{ msg.time }}</span>
                 </div>
@@ -140,8 +151,15 @@
                   {{ msg.pinnedAt ? 'ピン解除' : 'ピン留め' }}
                 </button>
 
-                <template v-if="isSelf(msg)">
-                  <button
+                <ReportButton
+                  v-if="msg.senderId === 'anonymous'"
+                  :message-id="msg.id"
+                  :on-report="onReport"
+                />
+                <template
+                  v-if="(isSelf(msg) && !msg.poll) || (isAdmin && msg.senderId === 'anonymous')"
+                  ><button
+                    v-if="isSelf(msg)"
                     type="button"
                     class="msg-action-btn"
                     title="メッセージを編集"
@@ -164,18 +182,10 @@
             <!-- 削除確認インライン -->
             <div v-if="confirmDeleteMessageId === msg.id" class="msg-delete-confirm" @click.stop>
               <span>このメッセージを削除しますか？</span>
-              <button
-                type="button"
-                class="msg-delete-yes"
-                @click="confirmDelete(msg.id)"
-              >
+              <button type="button" class="msg-delete-yes" @click="confirmDelete(msg.id)">
                 削除
               </button>
-              <button
-                type="button"
-                class="msg-delete-no"
-                @click="confirmDeleteMessageId = null"
-              >
+              <button type="button" class="msg-delete-no" @click="confirmDeleteMessageId = null">
                 中止
               </button>
             </div>
@@ -211,7 +221,7 @@
                 @click="emit('react', { messageId: msg.id, emoji: reaction.emoji })"
               >
                 <span>{{ reaction.emoji }}</span>
-                <span class="reaction-count">{{ reaction.userIds.length }}</span>
+                <span class="reaction-count">{{ reaction.count ?? reaction.userIds.length }}</span>
               </button>
             </div>
           </div>
@@ -228,12 +238,7 @@
       aria-label="画像拡大表示"
       @click.self="lightboxUrl = null"
     >
-      <button
-        type="button"
-        class="lightbox-close"
-        aria-label="閉じる"
-        @click="lightboxUrl = null"
-      >
+      <button type="button" class="lightbox-close" aria-label="閉じる" @click="lightboxUrl = null">
         ×
       </button>
       <img :src="lightboxUrl" alt="拡大画像" class="lightbox-image" />
@@ -242,23 +247,23 @@
 </template>
 
 <script setup lang="ts">
+import PollDisplay from './PollDisplay.vue';
+import type { PollState, ActionResult } from '@/types/chat';
+import ReportButton from './ReportButton.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type {
-  ChatMessage,
-  MentionGroup,
-  RoomParticipantProfile,
-} from '@/types/chat';
+import type { ChatMessage, MentionGroup, RoomParticipantProfile } from '@/types/chat';
 import { getAvatarStyle } from '@/utils/avatarColors';
-import {
-  hasSelfMentionInNodes,
-  parseRichText,
-  type RichNode,
-} from '@/utils/richText';
+import { hasSelfMentionInNodes, parseRichText, type RichNode } from '@/utils/richText';
 import ChatImage from './ChatImage.vue';
 import RichTextRenderer from './RichTextRenderer.vue';
 
 const props = withDefaults(
   defineProps<{
+    pollActions: {
+      vote: (id: string, option: number) => Promise<ActionResult>;
+      close: (id: string) => Promise<ActionResult>;
+    };
+    pollState: PollState;
     messages: ChatMessage[];
     currentUserId: string;
     currentLoginId: string;
@@ -272,6 +277,8 @@ const props = withDefaults(
       messageId: string;
       text: string;
     }) => Promise<{ ok: boolean; error?: string }>;
+    isAdmin: boolean;
+    onReport: (id: string, reason: string) => void;
     onDeleteMessage: (messageId: string) => Promise<{ ok: boolean; error?: string }>;
   }>(),
   {
@@ -713,7 +720,9 @@ watch(
   padding: 0.15rem 0.32rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: transform 0.12s ease, background 0.12s ease;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
 }
 
 .picker-emoji-btn:hover {
@@ -830,7 +839,10 @@ watch(
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+  transition:
+    transform 0.12s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
 }
 
 .reaction-chip:hover {
@@ -905,7 +917,9 @@ watch(
   padding: 0.22rem 0.6rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .thread-summary-pill:hover {
@@ -928,5 +942,25 @@ watch(
   border: 1px dashed var(--cc-border-strong);
   background: rgba(15, 23, 42, 0.04);
   margin-bottom: 0.25rem;
+}
+@media (max-width: 1050px) {
+  .message-row {
+    max-width: 100%;
+  }
+  .bubble-with-trigger {
+    flex-direction: column !important;
+    max-width: 100%;
+    align-items: flex-start;
+  }
+  .bubble-with-trigger.flex-row-reverse {
+    align-items: flex-end;
+  }
+  .message-body {
+    max-width: 100%;
+  }
+  .message-actions-bar {
+    flex-wrap: wrap;
+    opacity: 1;
+  }
 }
 </style>

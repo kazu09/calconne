@@ -182,6 +182,55 @@ export function initializeDatabaseSchema(
       ON announcements (created_at DESC);
   `);
 
+  if (!hasColumn(db, 'rooms', 'mode')) {
+    db.exec("ALTER TABLE rooms ADD COLUMN mode TEXT NOT NULL DEFAULT 'standard'");
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS polls (
+      message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+      creator TEXT NOT NULL, question TEXT NOT NULL, options TEXT NOT NULL,
+      counts TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS poll_voters (
+      message_id TEXT NOT NULL REFERENCES polls(message_id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL, PRIMARY KEY(message_id,user_id)
+    );
+    CREATE TABLE IF NOT EXISTS poll_results (
+      message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+      poll_id TEXT NOT NULL UNIQUE, snapshot TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS audit_account (
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+      password_hash TEXT NOT NULL, secret TEXT NOT NULL, last_step INTEGER,
+      activated INTEGER NOT NULL DEFAULT 0, session_hash TEXT, session_until INTEGER,
+      recovery_hash TEXT, recovery_until INTEGER, attempts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS anonymous_authors (
+      message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL, login_id TEXT NOT NULL, display_name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS anonymous_reports (
+      id TEXT PRIMARY KEY, room_id TEXT NOT NULL, room_name TEXT NOT NULL,
+      message_id TEXT NOT NULL, body TEXT NOT NULL, reason TEXT NOT NULL,
+      reporter TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(message_id,reporter)
+    );
+    CREATE TABLE IF NOT EXISTS reported_authors (
+      message_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, login_id TEXT NOT NULL, display_name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS password_issue_audit_log (
+      id INTEGER PRIMARY KEY,
+      action TEXT NOT NULL CHECK(action IN ('create','reset')),
+      operator_id TEXT NOT NULL, operator_login_id TEXT NOT NULL,
+      target_id TEXT NOT NULL, target_login_id TEXT NOT NULL,
+      reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id INTEGER PRIMARY KEY, operator TEXT NOT NULL, message_id TEXT NOT NULL,
+      room_id TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+  `);
+
   const userColumns: Array<[string, string]> = [
     ['avatar_color', `TEXT NOT NULL DEFAULT 'amber'`],
     ['theme', `TEXT NOT NULL DEFAULT 'yellow'`],

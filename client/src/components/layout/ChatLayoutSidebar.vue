@@ -164,11 +164,7 @@
                 >
                   ブロックする
                 </button>
-                <button
-                  type="button"
-                  class="mini-ghost-btn"
-                  @click="confirmBlockRequestId = null"
-                >
+                <button type="button" class="mini-ghost-btn" @click="confirmBlockRequestId = null">
                   中止
                 </button>
               </div>
@@ -222,7 +218,9 @@
                 <span class="dm-status-dot" :class="{ online: friend.online }" />
               </span>
               <div class="friend-meta">
-                <span class="friend-name" :title="friend.displayName">{{ friend.displayName }}</span>
+                <span class="friend-name" :title="friend.displayName">{{
+                  friend.displayName
+                }}</span>
                 <span class="friend-id">@{{ friend.loginId }}</span>
               </div>
               <button
@@ -245,9 +243,7 @@
             </div>
 
             <div v-if="confirmRemoveFriendId === friend.id" class="delete-confirm">
-              <span class="delete-confirm-text">
-                {{ friend.displayName }} さんの操作を選択
-              </span>
+              <span class="delete-confirm-text"> {{ friend.displayName }} さんの操作を選択 </span>
               <div class="delete-confirm-actions">
                 <button
                   type="button"
@@ -256,18 +252,10 @@
                 >
                   フレンド解除
                 </button>
-                <button
-                  type="button"
-                  class="mini-danger-btn"
-                  @click="confirmBlockUser(friend.id)"
-                >
+                <button type="button" class="mini-danger-btn" @click="confirmBlockUser(friend.id)">
                   ブロック
                 </button>
-                <button
-                  type="button"
-                  class="mini-ghost-btn"
-                  @click="confirmRemoveFriendId = null"
-                >
+                <button type="button" class="mini-ghost-btn" @click="confirmRemoveFriendId = null">
                   中止
                 </button>
               </div>
@@ -276,80 +264,113 @@
         </ul>
       </section>
 
-      <!-- 招待制グループチャットルーム -->
-      <section class="sidebar-section mt-3">
-        <div class="section-header">
-          <p class="sidebar-section-label mb-0">チャットルーム</p>
-          <button
-            ref="roomToggleBtnRef"
-            type="button"
-            class="add-room-btn"
-            :aria-expanded="isCreatingRoom"
-            @click="toggleCreateRoom"
-          >
-            {{ isCreatingRoom ? '閉じる' : '+ 作成' }}
-          </button>
-        </div>
-
-        <form
-          v-if="isCreatingRoom"
-          ref="roomFormRef"
-          class="create-room-form"
-          @submit.prevent="submitCreateRoom"
-        >
-          <input
-            ref="roomInputRef"
-            v-model="newRoomName"
-            type="text"
-            maxlength="24"
-            class="form-control form-control-sm sidebar-input"
-            placeholder="新しい招待制ルーム名..."
-            @keydown.esc="toggleCreateRoom"
-          />
-
-          <div class="invite-picker">
-            <p class="invite-picker-label">招待するフレンド（任意）</p>
-            <p v-if="friendsState.friends.length === 0" class="picker-empty">
-              先にフレンドを追加すると招待できます
-            </p>
-            <div v-else class="invite-checkbox-list">
-              <label
-                v-for="f in friendsState.friends"
-                :key="f.id"
-                class="invite-checkbox-item"
-              >
-                <input
-                  v-model="selectedMemberIds"
-                  type="checkbox"
-                  :value="f.id"
-                  class="form-check-input mt-0"
-                />
-                <span class="invite-user-name">{{ f.displayName }}</span>
-                <span class="invite-user-id">@{{ f.loginId }}</span>
-              </label>
-            </div>
+      <section v-for="group in roomSections" :key="group.label" class="sidebar-section mt-3">
+        <template v-if="group.personal">
+          <div class="section-header">
+            <p class="sidebar-section-label mb-0">{{ group.label }}</p>
+            <button
+              type="button"
+              class="add-room-btn"
+              :aria-expanded="creatingSpace"
+              @click="creatingSpace = !creatingSpace"
+            >
+              {{ creatingSpace ? '閉じる' : '+ 作成' }}
+            </button>
+          </div>
+          <form v-if="creatingSpace" class="create-room-form" @submit.prevent="createSpace">
+            <input
+              v-model.trim="spaceName"
+              class="form-control form-control-sm sidebar-input"
+              placeholder="スペース名"
+              maxlength="24"
+              required
+            />
+            <button class="btn btn-sm btn-primary" :disabled="!spaceName">
+              個人スペースを作成
+            </button>
+          </form>
+        </template>
+        <template v-else>
+          <div class="section-header">
+            <p class="sidebar-section-label mb-0">チャットルーム</p>
+            <button
+              ref="roomToggleBtnRef"
+              type="button"
+              class="add-room-btn"
+              :aria-expanded="isCreatingRoom"
+              @click="toggleCreateRoom"
+            >
+              {{ isCreatingRoom ? '閉じる' : '+ 作成' }}
+            </button>
           </div>
 
-          <button
-            type="submit"
-            class="mini-primary-btn w-100 mt-2"
-            :disabled="newRoomName.trim() === ''"
+          <form
+            v-if="isCreatingRoom"
+            ref="roomFormRef"
+            class="create-room-form"
+            @submit.prevent="submitCreateRoom"
           >
-            招待制ルームを作成
-          </button>
-        </form>
+            <input
+              ref="roomInputRef"
+              v-model="newRoomName"
+              type="text"
+              maxlength="24"
+              class="form-control form-control-sm sidebar-input"
+              placeholder="新しい招待制ルーム名..."
+              @keydown.esc="toggleCreateRoom"
+            />
 
-        <p v-if="filteredRooms.length === 0 && !isCreatingRoom" class="dm-empty">
+            <label v-if="isAdmin" class="invite-checkbox-item">
+              <input
+                v-model="anonymous"
+                type="checkbox"
+                class="form-check-input"
+              />匿名チャンネルとして作成</label
+            >
+            <div class="invite-picker">
+              <p class="invite-picker-label">招待するフレンド（任意）</p>
+              <p v-if="friendsState.friends.length === 0" class="picker-empty">
+                先にフレンドを追加すると招待できます
+              </p>
+              <div v-else class="invite-checkbox-list">
+                <label v-for="f in friendsState.friends" :key="f.id" class="invite-checkbox-item">
+                  <input
+                    v-model="selectedMemberIds"
+                    type="checkbox"
+                    :value="f.id"
+                    class="form-check-input mt-0"
+                  />
+                  <span class="invite-user-name">{{ f.displayName }}</span>
+                  <span class="invite-user-id">@{{ f.loginId }}</span>
+                </label>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              class="mini-primary-btn w-100 mt-2"
+              :disabled="newRoomName.trim() === ''"
+            >
+              招待制ルームを作成
+            </button>
+          </form>
+        </template>
+        <p
+          v-if="group.rooms.length === 0 && !(group.personal ? creatingSpace : isCreatingRoom)"
+          class="dm-empty"
+        >
           {{
             normalizedQuery
               ? '一致するルームが見つかりません'
-              : '参加中のルームがありません。「+ 作成」から新しく作れます'
+              : group.personal
+                ? '自分だけが使えるスペースです'
+                : '参加中のルームがありません。「+ 作成」から新しく作れます'
           }}
         </p>
 
-        <nav v-else-if="filteredRooms.length > 0" aria-label="チャットルーム一覧">
+        <nav v-else-if="group.rooms.length > 0" :aria-label="group.label">
           <ul class="sidebar-nav list-unstyled mb-0">
-            <li v-for="room in filteredRooms" :key="room.id" class="sidebar-item-wrapper">
+            <li v-for="room in group.rooms" :key="room.id" class="sidebar-item-wrapper">
               <div
                 class="sidebar-item"
                 :class="{ active: room.id === currentRoomId }"
@@ -358,7 +379,11 @@
                 @click="emit('select-room', room.id)"
                 @keydown.enter="emit('select-room', room.id)"
               >
-                <span class="room-lock" title="非公開ルーム（招待制）" aria-hidden="true">
+                <span
+                  class="room-lock"
+                  :title="group.personal ? '自分のみ' : '非公開ルーム（招待制）'"
+                  aria-hidden="true"
+                >
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="none">
                     <rect
                       x="5"
@@ -377,7 +402,9 @@
                     />
                   </svg>
                 </span>
-                <span class="room-name" :title="room.name">{{ room.name }}</span>
+                <span class="room-name" :title="room.name"
+                  >{{ room.mode === 'anonymous' ? '匿名 · ' : '' }}{{ room.name }}</span
+                >
                 <span
                   v-if="room.unreadCount > 0"
                   class="unread-count-badge"
@@ -385,7 +412,11 @@
                 >
                   {{ formatUnreadCount(room.unreadCount) }}
                 </span>
-                <span class="member-count" :title="`${room.memberCount}人が参加中`">
+                <span
+                  v-if="room.mode === 'standard'"
+                  class="member-count"
+                  :title="`${room.memberCount}人が参加中`"
+                >
                   {{ room.memberCount }}
                 </span>
                 <button
@@ -411,18 +442,10 @@
               <div v-if="confirmDeleteRoomId === room.id" class="delete-confirm">
                 <span class="delete-confirm-text">「{{ room.name }}」を削除？</span>
                 <div class="delete-confirm-actions">
-                  <button
-                    type="button"
-                    class="mini-danger-btn"
-                    @click="confirmDelete(room.id)"
-                  >
+                  <button type="button" class="mini-danger-btn" @click="confirmDelete(room.id)">
                     削除
                   </button>
-                  <button
-                    type="button"
-                    class="mini-ghost-btn"
-                    @click="confirmDeleteRoomId = null"
-                  >
+                  <button type="button" class="mini-ghost-btn" @click="confirmDeleteRoomId = null">
                     中止
                   </button>
                 </div>
@@ -504,6 +527,7 @@ import type {
 import { getAvatarStyle } from '@/utils/avatarColors';
 
 const props = defineProps<{
+  isAdmin: boolean;
   rooms: RoomSummary[];
   dms: DmSummary[];
   friendsState: FriendsStatePayload;
@@ -544,12 +568,30 @@ const filteredFriends = computed(() => {
   );
 });
 
-const filteredRooms = computed(() => {
-  const q = normalizedQuery.value;
-  if (!q) {
-    return props.rooms;
-  }
-  return props.rooms.filter((r) => r.name.toLowerCase().includes(q));
+const creatingSpace = ref(false);
+const spaceName = ref('');
+function createSpace() {
+  if (!spaceName.value) return;
+  emit('create-room', { name: spaceName.value, mode: 'personal', memberIds: [] });
+  spaceName.value = '';
+  creatingSpace.value = false;
+}
+const roomSections = computed(() => {
+  const matches = props.rooms.filter((room) =>
+    room.name.toLowerCase().includes(normalizedQuery.value)
+  );
+  return [
+    {
+      personal: false,
+      label: 'チャットルーム',
+      rooms: matches.filter((room) => room.mode !== 'personal'),
+    },
+    {
+      personal: true,
+      label: '個人スペース',
+      rooms: matches.filter((room) => room.mode === 'personal'),
+    },
+  ];
 });
 
 const filteredDms = computed(() => {
@@ -567,8 +609,8 @@ const filteredDms = computed(() => {
 
 const friendToggleBtnRef = ref<HTMLElement | null>(null);
 const friendFormRef = ref<HTMLElement | null>(null);
-const roomToggleBtnRef = ref<HTMLElement | null>(null);
-const roomFormRef = ref<HTMLElement | null>(null);
+const roomToggleBtnRef = ref<HTMLElement[]>([]);
+const roomFormRef = ref<HTMLElement[]>([]);
 
 const isAddingFriend = ref(false);
 const targetLoginId = ref('');
@@ -576,10 +618,11 @@ const friendInputRef = ref<HTMLInputElement | null>(null);
 const confirmRemoveFriendId = ref<string | null>(null);
 const confirmBlockRequestId = ref<string | null>(null);
 
+const anonymous = ref(false);
 const isCreatingRoom = ref(false);
 const newRoomName = ref('');
 const selectedMemberIds = ref<string[]>([]);
-const roomInputRef = ref<HTMLInputElement | null>(null);
+const roomInputRef = ref<HTMLInputElement[]>([]);
 const confirmDeleteRoomId = ref<string | null>(null);
 
 const myAvatarStyle = computed(() => getAvatarStyle(props.avatarColor));
@@ -625,13 +668,14 @@ function confirmBlockUser(targetUserId: string): void {
 }
 
 async function toggleCreateRoom(): Promise<void> {
+  anonymous.value = false;
   isCreatingRoom.value = !isCreatingRoom.value;
   newRoomName.value = '';
   selectedMemberIds.value = [];
   emit('clear-error');
   if (isCreatingRoom.value) {
     await nextTick();
-    roomInputRef.value?.focus();
+    roomInputRef.value[0]?.focus();
   }
 }
 
@@ -642,6 +686,7 @@ function submitCreateRoom(): void {
   }
   emit('create-room', {
     name: trimmed,
+    mode: props.isAdmin && anonymous.value ? 'anonymous' : 'standard',
     memberIds: [...selectedMemberIds.value],
   });
   newRoomName.value = '';
@@ -669,8 +714,8 @@ function handleDocumentPointerDown(event: PointerEvent): void {
   }
   if (
     isCreatingRoom.value &&
-    !roomFormRef.value?.contains(target) &&
-    !roomToggleBtnRef.value?.contains(target)
+    !roomFormRef.value[0]?.contains(target) &&
+    !roomToggleBtnRef.value[0]?.contains(target)
   ) {
     isCreatingRoom.value = false;
     newRoomName.value = '';
@@ -678,7 +723,10 @@ function handleDocumentPointerDown(event: PointerEvent): void {
   }
   if (
     (confirmDeleteRoomId.value || confirmRemoveFriendId.value || confirmBlockRequestId.value) &&
-    !(target instanceof Element && target.closest('.delete-confirm, .delete-room-btn, .mini-ghost-danger-btn'))
+    !(
+      target instanceof Element &&
+      target.closest('.delete-confirm, .delete-room-btn, .mini-ghost-danger-btn')
+    )
   ) {
     confirmDeleteRoomId.value = null;
     confirmRemoveFriendId.value = null;
@@ -1178,7 +1226,9 @@ onBeforeUnmount(() => {
   color: var(--cc-text-sub);
   font-size: 0.9rem;
   font-weight: 500;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
 }
 
 .sidebar-item:hover {
@@ -1229,7 +1279,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
   opacity: 0.65;
   flex-shrink: 0;
-  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
 }
 
 .sidebar-item:hover .delete-room-btn,

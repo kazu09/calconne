@@ -6,7 +6,12 @@
     @submit.prevent="sendMessage"
   >
     <!-- @all / カスタムグループ / @loginId メンション候補ポップアップ -->
-    <div v-if="mentionCandidates.length > 0" class="mention-popup" role="listbox" aria-label="メンション候補">
+    <div
+      v-if="mentionCandidates.length > 0"
+      class="mention-popup"
+      role="listbox"
+      aria-label="メンション候補"
+    >
       <button
         v-for="(candidate, index) in mentionCandidates"
         :key="candidate.key"
@@ -34,7 +39,9 @@
       <img :src="pendingImagePreview" alt="添付画像プレビュー" class="preview-thumb" />
       <div class="preview-info">
         <span class="preview-name">{{ pendingImageFile?.name || '貼り付け画像' }}</span>
-        <span class="preview-hint">送信するとチャットに添付されます（保存期間経過後に自動削除）</span>
+        <span class="preview-hint"
+          >送信するとチャットに添付されます（保存期間経過後に自動削除）</span
+        >
       </div>
       <button
         type="button"
@@ -53,6 +60,7 @@
 
     <!-- 書式＆画像ツールバー -->
     <div ref="toolbarRef" class="format-toolbar">
+      <PollComposer v-if="onCreatePoll" :create="onCreatePoll" :disabled="disabled" />
       <button
         type="button"
         class="tool-btn tool-bold"
@@ -215,6 +223,7 @@
       <button
         type="button"
         class="tool-btn"
+        v-if="!anonymous"
         title="画像を添付（PNG/JPEG/GIF/WebP・5MB以内・貼り付けにも対応）"
         :disabled="disabled || uploading"
         @click="triggerImagePicker"
@@ -230,7 +239,10 @@
       />
     </div>
 
-    <div class="message-box d-flex align-items-end" :class="compact ? 'px-2 pb-2 pt-1' : 'px-3 pb-3 pt-2'">
+    <div
+      class="message-box d-flex align-items-end"
+      :class="compact ? 'px-2 pb-2 pt-1' : 'px-3 pb-3 pt-2'"
+    >
       <textarea
         ref="textareaRef"
         v-model="newMessage"
@@ -276,6 +288,8 @@
 </template>
 
 <script setup lang="ts">
+import PollComposer from './PollComposer.vue';
+import type { ActionResult, PollDraft } from '@/types/chat';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BButton } from 'bootstrap-vue-next';
 import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, uploadChatImage } from '@/api/uploads';
@@ -300,6 +314,9 @@ interface MentionCandidate {
 
 const props = withDefaults(
   defineProps<{
+    onCreatePoll?: (draft: PollDraft) => Promise<ActionResult>;
+    anonymous?: boolean;
+    disableMentions?: boolean;
     disabled?: boolean;
     roomName?: string;
     isDm?: boolean;
@@ -389,8 +406,7 @@ const placeholderText = computed(() => {
   if (props.placeholderOverride) {
     return props.placeholderOverride;
   }
-  const keyHint =
-    props.sendKeyMode === 'mod-enter' ? 'Ctrl/Cmd+Enterで送信' : 'Shift+Enterで改行';
+  const keyHint = props.sendKeyMode === 'mod-enter' ? 'Ctrl/Cmd+Enterで送信' : 'Shift+Enterで改行';
   if (props.isDm) {
     return `${props.roomName} さんにメッセージを送信...（${keyHint} / @でメンション）`;
   }
@@ -398,7 +414,7 @@ const placeholderText = computed(() => {
 });
 
 const mentionCandidates = computed<MentionCandidate[]>(() => {
-  if (mentionQuery.value === null) {
+  if (props.disableMentions || mentionQuery.value === null) {
     return [];
   }
   const q = mentionQuery.value.toLowerCase();
@@ -602,6 +618,10 @@ function triggerImagePicker(): void {
 }
 
 function setPendingImage(file: File): void {
+  if (props.anonymous) {
+    inputError.value = '匿名チャンネルでは画像を添付できません。';
+    return;
+  }
   inputError.value = '';
   if (!(ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(file.type)) {
     inputError.value = '対応している画像形式は PNG / JPEG / GIF / WebP のみです。';
@@ -993,7 +1013,10 @@ onBeforeUnmount(() => {
   padding: 0.2rem 0.5rem;
   border-radius: 8px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .tool-btn:hover:not(:disabled),
@@ -1161,7 +1184,10 @@ onBeforeUnmount(() => {
   background-color: var(--cc-surface-soft);
   border: 1px solid var(--cc-border);
   color: var(--cc-text);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    background-color 0.18s ease;
 }
 
 .message-input::placeholder {
@@ -1184,7 +1210,10 @@ onBeforeUnmount(() => {
   color: var(--cc-accent-text);
   font-weight: 700;
   box-shadow: 0 4px 12px var(--cc-accent-shadow);
-  transition: transform 0.15s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.18s ease,
+    opacity 0.18s ease;
 }
 
 .send-button-inner {

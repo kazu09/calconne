@@ -8,7 +8,14 @@
           <span class="dm-login-id">@{{ dmPeer.loginId }}</span>
         </template>
         <template v-else>
-          <span v-if="activeRoom?.isPrivate" class="private-tag">非公開</span>
+          <span
+            v-if="activeRoom?.mode === 'anonymous'"
+            class="private-tag"
+            title="通報された投稿は監査担当者が理由を記録して照会できます"
+            >匿名</span
+          >
+          <span v-else-if="activeRoom?.mode === 'personal'" class="private-tag">個人</span>
+          <span v-else-if="activeRoom?.isPrivate" class="private-tag">非公開</span>
           <span v-else class="room-hash" aria-hidden="true">#</span>
           <h2 class="room-title">{{ roomName }}</h2>
         </template>
@@ -34,7 +41,7 @@
 
         <template v-else>
           <!-- カスタムメンショングループ管理 -->
-          <div ref="groupMenuRef" class="invite-wrap">
+          <div v-if="activeRoom?.mode === 'standard'" ref="groupMenuRef" class="invite-wrap">
             <button
               type="button"
               class="room-action-btn"
@@ -94,11 +101,7 @@
                   placeholder="グループ名（英数字例: dev）"
                 />
                 <div class="group-member-list">
-                  <label
-                    v-for="p in participants"
-                    :key="p.id"
-                    class="group-member-check"
-                  >
+                  <label v-for="p in participants" :key="p.id" class="group-member-check">
                     <input
                       v-model="draftGroupMemberIds"
                       type="checkbox"
@@ -115,7 +118,9 @@
                   <button
                     type="submit"
                     class="search-submit-btn flex-grow-1"
-                    :disabled="savingGroup || !draftGroupHandle.trim() || draftGroupMemberIds.length === 0"
+                    :disabled="
+                      savingGroup || !draftGroupHandle.trim() || draftGroupMemberIds.length === 0
+                    "
                   >
                     {{
                       savingGroup
@@ -144,7 +149,11 @@
               type="button"
               class="room-action-btn"
               :class="{ active: isInviteMenuOpen }"
-              title="ルーム名の変更やメンバーの追加・除外"
+              :title="
+                activeRoom?.mode === 'personal'
+                  ? 'スペース名を変更'
+                  : 'ルーム名の変更やメンバーの追加・除外'
+              "
               @click="toggleInviteMenu"
             >
               ルーム編集
@@ -166,53 +175,55 @@
                 <button
                   type="submit"
                   class="search-submit-btn"
-                  :disabled="renamingRoom || !draftRoomName.trim() || draftRoomName.trim() === roomName"
+                  :disabled="
+                    renamingRoom || !draftRoomName.trim() || draftRoomName.trim() === roomName
+                  "
                 >
                   {{ renamingRoom ? '保存中' : '変更' }}
                 </button>
               </form>
 
               <div v-if="roomEditError" class="group-error mt-1">{{ roomEditError }}</div>
-              <div v-else-if="roomEditSuccess" class="group-success mt-1">{{ roomEditSuccess }}</div>
+              <div v-else-if="roomEditSuccess" class="group-success mt-1">
+                {{ roomEditSuccess }}
+              </div>
 
-              <!-- 現在のメンバー -->
-              <p class="room-sub-label mt-2">参加メンバー（{{ participants.length }}人）</p>
-              <ul class="list-unstyled mb-2 group-list">
-                <li v-for="p in participants" :key="p.id" class="group-row">
-                  <div class="group-row-meta">
-                    <span class="invite-name">{{ p.displayName }}</span>
-                    <span class="invite-id">@{{ p.loginId }}</span>
-                  </div>
-                  <span v-if="p.id === currentUserId" class="owner-badge">作成者</span>
-                  <button
-                    v-else
-                    type="button"
-                    class="group-delete-btn"
-                    title="ルームから外す"
-                    @click="handleRemoveMember(p.id)"
-                  >
-                    外す
-                  </button>
-                </li>
-              </ul>
+              <template v-if="activeRoom?.mode !== 'personal'">
+                <!-- 現在のメンバー -->
+                <p class="room-sub-label mt-2">参加メンバー（{{ participants.length }}人）</p>
+                <ul class="list-unstyled mb-2 group-list">
+                  <li v-for="p in participants" :key="p.id" class="group-row">
+                    <div class="group-row-meta">
+                      <span class="invite-name">{{ p.displayName }}</span>
+                      <span class="invite-id">@{{ p.loginId }}</span>
+                    </div>
+                    <span v-if="p.id === currentUserId" class="owner-badge">作成者</span>
+                    <button
+                      v-else
+                      type="button"
+                      class="group-delete-btn"
+                      title="ルームから外す"
+                      @click="handleRemoveMember(p.id)"
+                    >
+                      外す
+                    </button>
+                  </li>
+                </ul>
 
-              <!-- フレンドを追加招待 -->
-              <p class="room-sub-label">フレンドを招待</p>
-              <p v-if="invitableUsers.length === 0" class="invite-empty">
-                招待できる未参加のフレンドはいません
-              </p>
-              <ul v-else class="list-unstyled mb-0 invite-add-list">
-                <li v-for="u in invitableUsers" :key="u.id">
-                  <button
-                    type="button"
-                    class="invite-option-btn"
-                    @click="inviteUser(u.id)"
-                  >
-                    <span class="invite-name">{{ u.displayName }}</span>
-                    <span class="invite-id">+ 招待</span>
-                  </button>
-                </li>
-              </ul>
+                <!-- フレンドを追加招待 -->
+                <p class="room-sub-label">フレンドを招待</p>
+                <p v-if="invitableUsers.length === 0" class="invite-empty">
+                  招待できる未参加のフレンドはいません
+                </p>
+                <ul v-else class="list-unstyled mb-0 invite-add-list">
+                  <li v-for="u in invitableUsers" :key="u.id">
+                    <button type="button" class="invite-option-btn" @click="inviteUser(u.id)">
+                      <span class="invite-name">{{ u.displayName }}</span>
+                      <span class="invite-id">+ 招待</span>
+                    </button>
+                  </li>
+                </ul></template
+              >
             </div>
           </div>
 
@@ -226,16 +237,12 @@
             退出
           </button>
 
-          <span class="online-count-badge">
+          <span v-if="activeRoom?.mode === 'standard'" class="online-count-badge">
             <span class="online-dot" />
             {{ members.length }}人が参加中
           </span>
           <div v-if="members.length > 0" class="member-chips" :title="memberNamesTitle">
-            <span
-              v-for="member in visibleMembers"
-              :key="member.socketId"
-              class="member-chip"
-            >
+            <span v-for="member in visibleMembers" :key="member.socketId" class="member-chip">
               {{ member.userName }}
             </span>
             <span v-if="overflowCount > 0" class="member-chip member-chip-more">
@@ -257,7 +264,11 @@
           placeholder="このチャット内のメッセージや送信者名を検索..."
           @keydown.esc="toggleSearch"
         />
-        <button type="submit" class="search-submit-btn" :disabled="searching || !searchQuery.trim()">
+        <button
+          type="submit"
+          class="search-submit-btn"
+          :disabled="searching || !searchQuery.trim()"
+        >
           {{ searching ? '検索中...' : '検索' }}
         </button>
         <button type="button" class="search-close-btn" @click="toggleSearch">閉じる</button>
@@ -273,7 +284,7 @@
             <button
               type="button"
               class="search-result-item"
-              @click="emit('jump-to-message', item.id)"
+              @click="emit('jump-to-message', item.id, item)"
             >
               <div class="search-result-meta">
                 <span class="search-result-sender">{{ item.senderName }}</span>
@@ -329,7 +340,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'invite-user': [targetUserId: string];
   'leave-room': [];
-  'jump-to-message': [messageId: string];
+  'jump-to-message': [messageId: string, item: ChatMessage];
 }>();
 
 const headerContainerRef = ref<HTMLElement | null>(null);
@@ -382,15 +393,11 @@ watch(
 );
 
 const isPrivateOwner = computed(() => {
-  return Boolean(
-    props.activeRoom?.isPrivate && props.activeRoom.createdBy === props.currentUserId
-  );
+  return Boolean(props.activeRoom?.isPrivate && props.activeRoom.createdBy === props.currentUserId);
 });
 
 const canLeavePrivateRoom = computed(() => {
-  return Boolean(
-    props.activeRoom?.isPrivate && props.activeRoom.createdBy !== props.currentUserId
-  );
+  return Boolean(props.activeRoom?.isPrivate && props.activeRoom.createdBy !== props.currentUserId);
 });
 
 const invitableUsers = computed(() => {
@@ -576,7 +583,9 @@ async function submitSearch(): Promise<void> {
   searching.value = true;
   searchError.value = '';
   try {
+    const roomId = props.roomId;
     const res = await props.onSearchMessages(q);
+    if (roomId !== props.roomId) return;
     if (!res.ok) {
       searchError.value = res.error ?? '検索に失敗しました。';
       return;
@@ -1095,5 +1104,18 @@ async function submitSearch(): Promise<void> {
   font-size: 0.75rem;
   font-weight: 600;
   color: #15803d;
+}
+@media (max-width: 850px) {
+  .room-header-bar {
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    padding: 0.35rem 0.6rem;
+  }
+  .room-members-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+    margin-left: auto;
+    gap: 0.35rem;
+  }
 }
 </style>

@@ -16,6 +16,13 @@ export function createAuthRouter(
   const router = express.Router();
   const { db, io, presence } = ctx;
 
+  function disconnectOtherSessions(userId: string, token: string) {
+    for (const id of presence.getSocketsForUser(userId)) {
+      const socket = io.sockets.sockets.get(id);
+      if (socket && socket.data.sessionId !== digestToken(token)) socket.disconnect(true);
+    }
+  }
+
   const ipLimiter = new SlidingWindowRateLimiter(60000, 40);
   const credentials = z.object({
     loginId: z.string().max(80).optional(),
@@ -75,12 +82,10 @@ export function createAuthRouter(
       res.status(400).json({ error: result.error });
       return;
     }
-    res
-      .status(201)
-      .json({
-        token: issueSession(res, result.token, req.body.rememberMe === true),
-        user: result.user,
-      });
+    res.status(201).json({
+      token: issueSession(res, result.token, req.body.rememberMe === true),
+      user: result.user,
+    });
   });
 
   router.post('/login', async (req, res) => {
@@ -113,12 +118,12 @@ export function createAuthRouter(
     });
   });
 
-  router.get('/me', requireSession(db, true), async (_req, res) => {
+  router.get('/me', requireSession(db, 'account'), async (_req, res) => {
     const user = res.locals.user;
     res.json({ user });
   });
 
-  router.post('/totp/setup', requireSession(db, false), async (_req, res) => {
+  router.post('/totp/setup', requireSession(db, 'totp'), async (_req, res) => {
     const user = res.locals.user;
 
     const setup = db.auth.beginTotpSetup(user.id);
@@ -143,21 +148,27 @@ export function createAuthRouter(
     }
   });
 
-  router.post('/totp/enable', requireSession(db, false), async (req, res) => {
+  router.post('/totp/enable', requireSession(db, 'totp'), async (req, res) => {
     const user = res.locals.user;
 
     const { code = '' } = req.body ?? {};
-    const result = db.auth.enableTotp(user.id, String(code));
+    const result = db.transaction(() => {
+      const enabled = db.auth.enableTotp(user.id, String(code));
+      // 登録前にパスワードだけで発行された別セッションには権限を引き継がせない。
+      if (enabled.ok) db.auth.revokeOtherSessions(user.id, res.locals.token);
+      return enabled;
+    });
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
 
+    disconnectOtherSessions(user.id, res.locals.token);
     ctx.syncUpdatedUserToSockets(result.user);
     res.json({ ok: true, user: result.user });
   });
 
-  router.post('/totp/disable', requireSession(db, false), async (req, res) => {
+  router.post('/totp/disable', requireSession(db), async (req, res) => {
     const user = res.locals.user;
 
     const { password = '', code = '' } = req.body ?? {};
@@ -207,7 +218,7 @@ export function createAuthRouter(
     res.json({ ok: true });
   });
 
-  router.post('/change-password', requireSession(db, true), async (req, res) => {
+  router.post('/change-password', requireSession(db, 'account'), async (req, res) => {
     const user = res.locals.user;
 
     const { currentPassword = '', newPassword = '' } = req.body ?? {};
@@ -245,16 +256,12 @@ export function createAuthRouter(
         console.warn('変更済みの仮パスワードファイルを削除してください。');
       }
     }
-    for (const id of presence.getSocketsForUser(user.id)) {
-      const socket = io.sockets.sockets.get(id);
-      if (socket && socket.data.sessionId !== digestToken(res.locals.token))
-        socket.disconnect(true);
-    }
+    disconnectOtherSessions(user.id, res.locals.token);
     ctx.syncUpdatedUserToSockets(result.user);
     res.json({ ok: true, user: result.user });
   });
 
-  router.post('/logout', requireSession(db, true), (_req, res) => {
+  router.post('/logout', requireSession(db, 'account'), (_req, res) => {
     const token = res.locals.token;
     db.auth.deleteSession(token);
     clearSession(res);
@@ -264,7 +271,7 @@ export function createAuthRouter(
     res.json({ ok: true });
   });
 
-  router.post('/delete-account', requireSession(db, false), async (req, res) => {
+  router.post('/delete-account', requireSession(db), async (req, res) => {
     const user = res.locals.user;
 
     const { password = '' } = req.body ?? {};

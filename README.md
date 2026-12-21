@@ -14,6 +14,26 @@
 
 管理者から案内された URL をブラウザで開き、ログインIDとパスワードを入力します。仮パスワードを受け取った場合は、ログイン後に自分のパスワードを設定します。参加するだけなら Node.js のインストールもコマンド操作も不要です。
 
+### 匿名チャンネル
+
+管理者は「チャットルーム → ＋ 作成」で「匿名チャンネルとして作成」を選び、フレンドを招待します。既存ルームの種類は変更できません。参加者の投稿と返信は一律「匿名」と表示され、リアクションは件数だけが見えます。入力中表示、入退室の投稿、メンション通知、画像添付は無効です。名前や連絡先を本文に書かないでください。
+
+問題のある投稿や返信は「通報」から理由を添えて送ります。参加中の管理者は「管理者パネル → 通報・監査」で内容を確認して削除できます。一般の参加者は匿名投稿の編集・削除ができません。通報された投稿の本人確認には[監査専用画面](ADMIN.md#audit)と照会理由が必要です。[匿名性の範囲](SECURITY.md#privacy)を利用前に確認してください。
+
+### 集計
+
+1. 通常ルーム、DM、匿名チャンネルの入力欄で「集計」を押し、質問と異なる選択肢を2〜4件入力して投稿します。
+2. メッセージ内で1つ選んで「回答」を押します。作成者を含め1人1回で、回答の変更はできません。途中結果は作成者にも表示されません。
+3. 作成者が「集計結果」を押して確認すると、締め切りと同時に票数・割合・合計を別のメッセージとして投稿します。割合は小数第1位に丸め、0票ならすべて0%です。過去の結果は質問文や「集計結果」で検索し、該当する投稿を選んで表示できます。
+
+回答は常に匿名です。通常ルームとDMでは作成者名が表示されます。集計の投稿は編集・取り消しができません。匿名チャンネルでは管理者による削除の対象になります。
+
+### 個人スペース
+
+「個人スペース → ＋ 作成」で用途ごとに名前を付けます。スマートフォンでは「☰ ルーム・個人スペース・DM」から一覧を開きます。名前の変更は「ルーム編集」、削除は一覧のごみ箱から行います。投稿・編集・削除・スレッド・書式・コードブロック・リンク・画像・ピン留め・検索を自分だけで使えます。招待、集計、未読件数、通知はありません。添付画像にはほかのルームと同じ保存期限があります。
+
+パスワードを忘れた場合は、登録済みの認証アプリで再設定するか、管理者に仮パスワードの発行を依頼できます。個人スペースの所有や匿名チャンネルの利用による発行制限はありません。
+
 <a id="node"></a>
 
 ## サーバーを起動する（nvm・Node.js 24）
@@ -44,6 +64,10 @@ cat server/data/initial-admin.txt
 ```
 
 初回ログイン後、仮パスワードを再入力して12文字以上の新しいパスワードを設定します。変更後に仮パスワードファイルは削除されます。新規登録は既定で停止中です。管理者パネルでユーザーを作成できます。
+
+**管理者と監査担当者は二段階認証が必須、一般ユーザーは任意です。** 管理者は仮パスワード変更後、または管理者への昇格時に未設定なら、画面のQRコードを認証アプリで読み取り、6桁コードを入力してください。同じ端末なら「同じ端末で設定する場合」を開いてキーを手動登録できます。設定完了までチャットや管理者機能は利用できません。次回ログインからはパスワードに加えて認証コードを入力します。
+
+新規・更新ともに初回起動時に監査用アカウントが1つ作成されます。公開前に [監査担当者の初回設定](ADMIN.md#audit) を完了してください。既存のDBを初期化する必要はありません。
 
 ### 2回目以降
 
@@ -87,14 +111,14 @@ npm run dev
 
 1. 管理者でログインし、画面上部の **管理者パネル** を開きます。
 2. **ユーザー管理** を選び、ログインIDまたは表示名で検索します。
-3. 対象者の `@ログインID` を確認して、目的に合ったボタンを押します。
+3. 対象者の `@ログインID` を確認して、目的に合ったボタンを押します。新規作成と仮パスワード再発行には理由の入力が必要です。
 
 | やりたいこと | ボタン |
 | --- | --- |
 | 新しいアカウントを作る | ＋ ユーザー作成 |
 | 管理者権限を付ける | 管理者にする |
 | 管理者権限を外す | 一般に戻す |
-| パスワードを忘れた人に仮パスワードを渡す | 仮PW発行 |
+| パスワードを忘れた人に仮パスワードを渡す | 仮PW発行（理由必須） |
 | アカウントを停止・再開する | 利用停止・停止解除 |
 
 自分自身の権限はこの画面では変更できません。ほかの管理者に依頼してください。全員が管理者パネルを開けない場合は、サーバー管理者が [復旧手順](ADMIN.md#recovery) を確認してください。
@@ -131,7 +155,7 @@ npm run dev
   - 管理者発行の仮パスワードによる初回ログイン時の強制パスワード変更
 - **管理者パネル**
   - **お知らせ配信**: 全ユーザー向けメンテナンス通知などの作成・削除
-  - **ユーザー管理**: ユーザー一覧・オンライン状態・2段階認証設定状況の確認、管理者権限の付与／剥奪、BAN／解除、2段階認証の強制解除、仮パスワード発行、管理者による新規ユーザー作成
+  - **ユーザー管理**: ユーザー一覧・オンライン状態・2段階認証設定状況の確認、管理者権限の付与／剥奪、BAN／解除、一般ユーザーの2段階認証の強制解除、仮パスワード発行、管理者による新規ユーザー作成
   - **登録・組織設定**: 新規登録モード切替（`open` 誰でも登録可 / `invite` 組織招待コード必須 / `closed` 管理者作成のみ）
 
 ### カスタマイズ & 通知
@@ -219,10 +243,14 @@ erDiagram
 | テーブル名 | 役割 | 主なカラム |
 | --- | --- | --- |
 | `users` | ユーザーアカウント・プロフィール・認証情報 | `id`, `login_id`, `display_name`, `avatar_color`, `theme`, `role`, `friend_code`, `allow_id_friend_request`, `is_banned`, `totp_secret`, `totp_enabled`, `must_change_password`, `password_hash` |
+| `password_issue_audit_log` | 管理者による仮パスワードの発行記録 | `action`, `operator_id`, `target_id`, `created_at`, `reason` |
+| `audit_account` | 監査専用の認証・復旧 | `singleton`, `password_hash`, `secret`, `session_hash`, `recovery_hash` |
+| `anonymous_authors`, `anonymous_reports`, `reported_authors`, `audit_log` | 投稿者の対応、通報時点の記録、照会履歴 | `message_id` |
+| `polls`, `poll_voters`, `poll_results` | 集計、回答済みの記録、確定結果 | `message_id` |
 | `sessions` | セッショントークンのハッシュ管理（有効期限 30 日） | `token`, `user_id`, `created_at`, `expires_at` |
 | `friendships` | フレンド申請・承認関係 | `id`, `requester_id`, `addressee_id`, `status` (`pending` / `accepted`) |
 | `user_blocks` | ユーザーブロック関係 | `blocker_id`, `blocked_id`, `created_at` |
-| `rooms` | グループルームおよび 1対1 DM | `id`, `name`, `type` (`group` / `dm`), `is_private`, `created_by`, `dm_key` |
+| `rooms` | グループルームおよび 1対1 DM | `id`, `name`, `mode`（standard / anonymous / personal）,  `type` (`group` / `dm`), `is_private`, `created_by`, `dm_key` |
 | `room_participants` | ルーム参加メンバー（多対多） | `room_id`, `user_id` |
 | `messages` | メッセージ・スレッド返信・ピン留め・画像参照 | `id`, `room_id`, `type` (`chat` / `system`), `text`, `image_url`, `image_expired`, `edited_at`, `parent_message_id`, `pinned_at`, `pinned_by`, `sender_id` |
 | `message_reactions` | メッセージへの絵文字リアクション | `message_id`, `user_id`, `emoji`, `created_at` |
@@ -255,7 +283,11 @@ erDiagram
 | `POST /api/auth/reset-password-totp` | 不要 | 認証アプリの 6 桁コードによるパスワード再設定 |
 | `POST /api/auth/totp/setup` / `enable` / `disable` | 必要 | TOTP 2段階認証の QR 発行・有効化・無効化 |
 | `POST /api/auth/delete-account` | 必要 | アカウント削除 |
-| `POST /api/uploads` | 必要 | 画像アップロード（`server/uploads/` に保存） |
+| `/api/audit/admin/reports`（GET）、`/api/audit/admin/recovery`（POST） | 管理者 | 参加中の通報一覧、復旧コード発行 |
+| `POST /api/audit/setup` | 初回の仮パスワードとシークレットキー | 登録用QRコードの表示 |
+| `POST /api/audit/login`、`POST /api/audit/recover` | 監査用の認証情報とTOTP | ログイン、パスワード再設定 |
+| `/api/audit/reports`（GET）、`/api/audit/identify`・`/api/audit/logout`（POST） | 監査専用 | 通報一覧、1件の照会、ログアウト |
+| `POST /api/uploads/image` | 必要 | 画像アップロード（`server/uploads/` に保存） |
 | `GET /api/uploads/:filename` | 必要 | 権限チェック付き画像配信（所属ルームの画像のみ返却） |
 
 ### Socket.IO イベント（主な系統）
@@ -264,6 +296,7 @@ erDiagram
 - **フレンド・DM**: `friend:request` / `accept` / `reject` / `remove`, `dm:open`
 - **ルーム・メンショングループ**: `room:create` / `join` / `rename` / `invite` / `kick` / `leave` / `delete`, `mention-group:create` / `update` / `delete`
 - **メッセージ・スレッド**: `message:send` / `edit` / `delete` / `react` / `pin` / `search`, `thread:load`, `typing:update`, `activity:mark-read`
+- 匿名投稿の通報には `message:report`、集計には `poll:create`、`poll:vote`、`poll:close` を使います。`poll:state` は接続本人の作成・回答状況だけを返します。
 - **管理者操作**: `admin:list-users`, `admin:set-role`, `admin:set-banned`, `admin:reset-totp`, `admin:reset-password`, `admin:create-user`, `admin:get-registration-policy` / `update-registration-policy`, `announcement:create` / `toggle` / `delete`
 
 ---

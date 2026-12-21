@@ -1,3 +1,4 @@
+import { requiresAdminTotp } from '@/types/chat';
 import { useFriendActions } from './useFriendActions';
 import { useAdminActions } from './useAdminActions';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -5,6 +6,9 @@ import { io, type Socket } from 'socket.io-client';
 import { clearSavedToken, fetchCurrentUser, getSavedToken, logoutAccount } from '@/api/auth';
 import { revokeProtectedImageCache } from '@/api/uploads';
 import type {
+  ActionResult,
+  PollDraft,
+  PollState,
   ActivityItem,
   AnnouncementItem,
   AnnouncementSeverity,
@@ -77,6 +81,32 @@ export function useChatSession() {
   const allowedReactions = ref<string[]>([]);
   const dismissedAnnouncementIds = ref<string[]>([]);
   const currentRoomId = ref<string | null>(null);
+  const pollState = ref<PollState>({ roomId: '', created: [], answered: [] });
+  async function pollRequest(
+    send: (
+      connection: Socket<ServerToClientEvents, ClientToServerEvents>,
+      roomId: string
+    ) => Promise<ActionResult>
+  ): Promise<ActionResult> {
+    if (socket?.connected && currentRoomId.value) {
+      try {
+        return await send(socket, currentRoomId.value);
+      } catch {
+        return { ok: false, error: '応答がありません。再接続して状態を確認してください。' };
+      }
+    }
+    return { ok: false, error: '接続を確認してください。' };
+  }
+  const pollActions = {
+    create: (draft: PollDraft) =>
+      pollRequest((s, roomId) => s.timeout(6000).emitWithAck('poll:create', { ...draft, roomId })),
+    vote: (messageId: string, option: number) =>
+      pollRequest((s, roomId) =>
+        s.timeout(6000).emitWithAck('poll:vote', { roomId, messageId, option })
+      ),
+    close: (messageId: string) =>
+      pollRequest((s, roomId) => s.timeout(6000).emitWithAck('poll:close', { roomId, messageId })),
+  };
   const messages = ref<ChatMessage[]>([]);
   const pinnedMessages = ref<ChatMessage[]>([]);
   const isPinsExpanded = ref(false);
@@ -264,6 +294,7 @@ export function useChatSession() {
     activities.value = [];
     announcements.value = [];
     dismissedAnnouncementIds.value = [];
+    pollState.value = { roomId: '', created: [], answered: [] };
     messages.value = [];
     pinnedMessages.value = [];
     clearRoomTransientState();
@@ -327,6 +358,12 @@ export function useChatSession() {
 
   function connectSocket(token: string): void {
     disconnectSocket();
+    if (
+      !currentUser.value ||
+      currentUser.value.mustChangePassword ||
+      requiresAdminTotp(currentUser.value)
+    )
+      return;
 
     socket = io(SERVER_URL, {
       withCredentials: true,
@@ -374,6 +411,11 @@ export function useChatSession() {
 
     socket.on('auth:user-updated', (updatedUser) => {
       applyCurrentUser(updatedUser);
+      if (requiresAdminTotp(updatedUser)) {
+        isSettingsOpen.value = isActivityOpen.value = isAdminModalOpen.value = false;
+        disconnectSocket();
+        return;
+      }
       if (updatedUser.role !== 'admin') {
         isAdminModalOpen.value = false;
       }
@@ -436,6 +478,9 @@ export function useChatSession() {
       roomMentionGroups.value = updatedGroups;
     });
 
+    socket.on('poll:state', (state) => {
+      pollState.value = state;
+    });
     socket.on('message:new', (message) => {
       if (message.roomId !== currentRoomId.value) {
         return;
@@ -451,6 +496,7 @@ export function useChatSession() {
       if (
         message.type === 'chat' &&
         message.senderId !== currentUser.value?.id &&
+        (!activeGroupRoom.value || activeGroupRoom.value.mode === 'standard') &&
         document.hidden
       ) {
         triggerUserAlert({
@@ -594,14 +640,12 @@ export function useChatSession() {
     sidebarError.value = '';
     sidebarSuccess.value = '';
     noticeMessage.value = '';
-    if (!payload.user.mustChangePassword) {
-      connectSocket(payload.token);
-    }
+    connectSocket(payload.token);
   }
 
-  function handleForcedPasswordChanged(updatedUser: AuthUser): void {
+  function handleRequiredSetupCompleted(updatedUser: AuthUser): void {
     applyCurrentUser(updatedUser);
-    if (authToken.value && !updatedUser.mustChangePassword) {
+    if (authToken.value) {
       connectSocket(authToken.value);
     }
   }
@@ -887,7 +931,17 @@ export function useChatSession() {
     });
   }
 
-  function handleJumpToMessage(messageId: string): void {
+  function handleJumpToMessage(messageId: string, item?: ChatMessage): void {
+    // 最新200件にない集計も、検索から回答・締切・結果の閲覧ができるようにする。
+    if (
+      item?.poll &&
+      item.roomId === currentRoomId.value &&
+      !messages.value.some((m) => m.id === messageId)
+    ) {
+      messages.value = [item, ...messages.value].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt)
+      );
+    }
     if (!messages.value.some((m) => m.id === messageId)) {
       noticeMessage.value =
         'このメッセージは最新200件より前の履歴にあるため、検索結果から内容をご確認ください。';
@@ -945,7 +999,7 @@ export function useChatSession() {
     if (!socket) {
       return;
     }
-    socket.emit('message:send', payload, (res) => {
+    socket.emit('message:send', { ...payload, roomId: currentRoomId.value ?? undefined }, (res) => {
       if (res && !res.ok && res.error) {
         noticeMessage.value = res.error;
       }
@@ -1048,6 +1102,13 @@ export function useChatSession() {
     });
   }
 
+  function handleReport(messageId: string, reason: string) {
+    socket?.emit('message:report', { messageId, reason }, (res) => {
+      noticeMessage.value = res.ok
+        ? '通報を受け付けました。'
+        : (res.error ?? '通報に失敗しました。');
+    });
+  }
   function handleDeleteMessage(messageId: string): Promise<{ ok: boolean; error?: string }> {
     return new Promise((resolve) => {
       if (!socket) {
@@ -1066,9 +1127,7 @@ export function useChatSession() {
         if (user) {
           authToken.value = token;
           applyCurrentUser(user);
-          if (!user.mustChangePassword) {
-            connectSocket(token);
-          }
+          connectSocket(token);
         } else {
           clearSavedToken();
         }
@@ -1103,6 +1162,8 @@ export function useChatSession() {
     announcements,
     allowedReactions,
     currentRoomId,
+    pollActions,
+    pollState,
     messages,
     pinnedMessages,
     isPinsExpanded,
@@ -1132,7 +1193,7 @@ export function useChatSession() {
     handleUpdateDesktopNotify,
     handleUpdateSoundNotify,
     handleAuthenticated,
-    handleForcedPasswordChanged,
+    handleRequiredSetupCompleted,
     handleLogout,
     handleAccountDeleted,
     handleUserUpdated,
@@ -1179,6 +1240,7 @@ export function useChatSession() {
     handleTypingUpdate,
     handleThreadTypingUpdate,
     handleEditMessage,
+    handleReport,
     handleDeleteMessage,
   };
 }
